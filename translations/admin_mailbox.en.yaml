@@ -144,3 +144,20 @@ error:
     bad_address: One of the addresses is not valid.
     send_failed: Could not send. The text is still in the form; try again.
     draft_failed: Could not save the draft. The text is still in the form; try again.
+
+editor:
+    tools: Formatting
+    undo: Undo (Ctrl+Z)
+    redo: Redo (Ctrl+Y)
+    bold: Bold (Ctrl+B)
+    italic: Italic (Ctrl+I)
+    underline: Underline (Ctrl+U)
+    strike: Strikethrough
+    ol: Numbered list
+    ul: Bulleted list
+    quote: Quote
+    link: Link (Ctrl+K)
+    link_url: Link address
+    link_apply: Insert
+    link_cancel: Cancel
+    clear: Remove formatting

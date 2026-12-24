@@ -144,3 +144,20 @@ error:
     bad_address: Jeden z adresów jest nieprawidłowy.
     send_failed: Nie udało się wysłać. Treść została w formularzu, spróbuj ponownie.
     draft_failed: Nie udało się zapisać szkicu. Treść została w formularzu, spróbuj ponownie.
+
+editor:
+    tools: Formatowanie
+    undo: Cofnij (Ctrl+Z)
+    redo: Ponów (Ctrl+Y)
+    bold: Pogrubienie (Ctrl+B)
+    italic: Kursywa (Ctrl+I)
+    underline: Podkreślenie (Ctrl+U)
+    strike: Przekreślenie
+    ol: Lista numerowana
+    ul: Lista punktowana
+    quote: Cytat
+    link: Link (Ctrl+K)
+    link_url: Adres linku
+    link_apply: Wstaw
+    link_cancel: Anuluj
+    clear: Usuń formatowanie

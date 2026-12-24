@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Bartekrylko\AdminMailboxBundle\Tests\Mailbox;
+
+use Bartekrylko\AdminMailboxBundle\Mailbox\MailComposer;
+use Bartekrylko\AdminMailboxBundle\Mailbox\OutgoingHtml;
+use PHPUnit\Framework\TestCase;
+
+final class OutgoingHtmlTest extends TestCase
+{
+    public function testOnlyFormattingEveryMailProgramShowsIsKept(): void
+    {
+        $clean = OutgoingHtml::clean(
+            '<div style="color:red" onclick="x()">Hi <b>bold</b> <span style="font-size:40px">big</span></div>'
+            .'<script>alert(1)</script><style>div{}</style><img src="https://tracker.example/p.gif">'
+            .'<a href="javascript:alert(1)">js</a> <a href="https://example.com/" target="_self">ok</a> <a href="/admin">rel</a>'
+            .'<blockquote><ul><li>one</li></ul></blockquote>'
+        );
+
+        self::assertSame(
+            '<div>Hi <b>bold</b> big</div><a>js</a> <a href="https://example.com/">ok</a> <a>rel</a><blockquote><ul><li>one</li></ul></blockquote>',
+            $clean,
+        );
+    }
+
+    public function testAReceivedNewsletterKeepsItsTextOnSeparateLines(): void
+    {
+        $html = OutgoingHtml::fromReceived('<html><head><title>T</title><style>p{}</style></head><body><table><tr><td>Left</td><td>Right</td></tr></table><h1>Head</h1><p>Para<br>line</p></body></html>');
+
+        self::assertStringNotContainsString('<table', $html);
+        self::assertStringNotContainsString('T<', $html, 'the title of the page is not text of the mail');
+        self::assertSame("Left\nRight\nHead\n\nPara\nline", OutgoingHtml::text($html));
+    }
+
+    public function testPlainTextBecomesEscapedLines(): void
+    {
+        self::assertSame('<div>a &lt;b&gt;</div><div><br></div><div>c</div>', OutgoingHtml::fromText("a <b>\n\nc\n"));
+    }
+
+    public function testTheTextPartQuotesWithAnglesAndTheHtmlPartStylesTheQuote(): void
+    {
+        $body = MailComposer::quoteHtml('<div>Original</div>', '24.12.2026 10:00, Ann <ann@example.com> wrote:');
+
+        self::assertStringStartsWith('<div><br></div><div><br></div><div>24.12.2026 10:00, Ann &lt;ann@example.com&gt; wrote:</div>', $body);
+        self::assertStringContainsString('> Original', OutgoingHtml::text('<div>Mine</div>'.$body));
+        self::assertTrue(MailComposer::hasOwnText(OutgoingHtml::text('<div>Mine</div>'.$body), '24.12.2026 10:00, Ann <ann@example.com> wrote:'));
+        self::assertFalse(MailComposer::hasOwnText(OutgoingHtml::text($body), '24.12.2026 10:00, Ann <ann@example.com> wrote:'));
+        self::assertStringContainsString('<blockquote style="margin:0 0 0 .8ex;border-left:1px solid #cccccc;padding-left:1ex">', OutgoingHtml::document($body));
+    }
+
+    public function testAnEmptyQuoteGivesAnEmptyReply(): void
+    {
+        self::assertSame('', MailComposer::quoteHtml('<div><br></div>', 'x wrote:'));
+    }
+
+    public function testAForwardCarriesTheEscapedHeadersAboveTheMessage(): void
+    {
+        $html = MailComposer::forwardedHtml('<div>Body</div>', 'Ann <ann@example.com>', 'b@example.com', 'Hi <there>', '', [
+            'title' => 'Forwarded message', 'from' => 'From', 'date' => 'Date', 'subject' => 'Subject', 'to' => 'To',
+        ]);
+
+        self::assertStringContainsString('<div>From: Ann &lt;ann@example.com&gt;</div>', $html);
+        self::assertStringNotContainsString('Date:', $html, 'no date line without a date');
+        self::assertStringContainsString('<div>Subject: Hi &lt;there&gt;</div>', $html);
+        self::assertStringEndsWith('<div><br></div><div>Body</div>', $html);
+    }
+
+    public function testAMailWrittenInTheEditorGoesOutAsHtmlWithItsText(): void
+    {
+        $email = MailComposer::email('contact@example.com', 'Example', ['to' => 'a@example.org', 'subject' => 's', 'body' => 'Hello bold', 'html' => '<div>Hello <b>bold</b></div>']);
+
+        self::assertSame('Hello bold', $email->getTextBody());
+        self::assertIsString($email->getHtmlBody());
+        self::assertStringContainsString('<div>Hello <b>bold</b></div>', $email->getHtmlBody());
+        self::assertStringContainsString('font-family:Arial', $email->getHtmlBody());
+    }
+
+    public function testAPlainMailStaysPlain(): void
+    {
+        self::assertNull(MailComposer::email('contact@example.com', 'Example', ['to' => 'a@example.org', 'body' => 'x'])->getHtmlBody());
+    }
+}

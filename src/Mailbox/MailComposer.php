@@ -63,6 +63,37 @@ final class MailComposer
     }
 
     /**
+     * The reply as it opens in the editor: room to write on top, then the quoted message, as webmail does.
+     *
+     * @param string $quoted editor HTML of the answered message (OutgoingHtml)
+     */
+    public static function quoteHtml(string $quoted, string $intro): string
+    {
+        if ('' === trim(strip_tags($quoted))) {
+            return '';
+        }
+
+        return '<div><br></div><div><br></div><div>'.self::escape($intro).'</div><blockquote>'.$quoted.'</blockquote>';
+    }
+
+    /**
+     * @param array{title: string, from: string, date: string, subject: string, to: string} $labels
+     */
+    public static function forwardedHtml(string $quoted, string $from, string $to, string $subject, string $date, array $labels): string
+    {
+        $lines = ['---------- '.$labels['title'].' ----------', $labels['from'].': '.$from];
+        if ('' !== $date) {
+            $lines[] = $labels['date'].': '.$date;
+        }
+        $lines[] = $labels['subject'].': '.$subject;
+        $lines[] = $labels['to'].': '.$to;
+
+        return '<div><br></div><div><br></div>'
+            .implode('', array_map(static fn (string $line): string => '<div>'.self::escape($line).'</div>', $lines))
+            .'<div><br></div>'.$quoted;
+    }
+
+    /**
      * Whether the reply has something of its own besides the quoted text and its intro line.
      */
     public static function hasOwnText(string $body, string $intro): bool
@@ -111,7 +142,7 @@ final class MailComposer
     }
 
     /**
-     * @param array{to?:string,cc?:string,bcc?:string,subject?:string,body?:string} $form
+     * @param array{to?:string,cc?:string,bcc?:string,subject?:string,body?:string,html?:string} $form html: cleaned by OutgoingHtml, body: its text
      * @param list<array{name:string,contents:string,type:string}>                 $files
      * @param list<string>                                                         $references message ids without angle brackets, oldest first
      */
@@ -121,6 +152,10 @@ final class MailComposer
             ->from(new Address($from, $fromName))
             ->subject(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $form['subject'] ?? '')))
             ->text($form['body'] ?? '');
+
+        if ('' !== ($form['html'] ?? '')) {
+            $email->html(OutgoingHtml::document($form['html']));
+        }
 
         foreach (['to', 'cc', 'bcc'] as $field) {
             if ([] !== $addresses = self::recipients($form[$field] ?? '')) {
@@ -154,6 +189,11 @@ final class MailComposer
     public static function withBcc(string $raw, Email $email): string
     {
         return [] === $email->getBcc() ? $raw : (new MailboxListHeader('Bcc', $email->getBcc()))->toString()."\r\n".$raw;
+    }
+
+    private static function escape(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_HTML5);
     }
 
     private static function messageId(?string $id): ?string

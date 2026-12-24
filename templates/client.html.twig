@@ -64,5 +64,9 @@
       </section>
     </div>
   {% endif %}
+  {% if compose %}
+    <script src="{{ asset('bundles/adminmailbox/vendor/dompurify/purify.min.js') }}" defer></script>
+    <script src="{{ asset('bundles/adminmailbox/vendor/squire/squire.js') }}" defer></script>
+  {% endif %}
   <script src="{{ asset('bundles/adminmailbox/mail.js') }}" defer></script>
 {% endblock %}

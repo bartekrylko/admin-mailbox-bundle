@@ -8,6 +8,7 @@ use Bartekrylko\AdminMailboxBundle\Mailbox\AdminMailbox;
 use Bartekrylko\AdminMailboxBundle\Mailbox\MailboxError;
 use Bartekrylko\AdminMailboxBundle\Mailbox\MailComposer;
 use Bartekrylko\AdminMailboxBundle\Mailbox\MailHtml;
+use Bartekrylko\AdminMailboxBundle\Mailbox\OutgoingHtml;
 use Bartekrylko\AdminMailboxBundle\Mailbox\RemoteImages;
 use Bartekrylko\AdminMailboxBundle\Mailbox\TrustedSenders;
 use EasyCorp\Bundle\EasyAdminBundle\Attribute\AdminRoute;
@@ -208,6 +209,11 @@ final class MailboxController extends AbstractController
                     $form[$field] = trim($request->request->getString($field));
                 }
                 $form['body'] = $request->request->getString('body');
+                // Only the editor sets "editor": without script the HTML field still holds the prefilled quote.
+                $form['html'] = '1' === $request->request->getString('editor') ? OutgoingHtml::clean($request->request->getString('body_html')) : '';
+                if ('' !== $form['html']) {
+                    $form['body'] = OutgoingHtml::text($form['html']);
+                }
                 $form['keep'] = array_values(array_map('intval', array_filter((array) ($request->request->all()['keep'] ?? []), 'is_scalar')));
 
                 if (!$this->isCsrfTokenValid('mail_compose', $request->request->getString('_csrf_token'))) {
@@ -354,11 +360,11 @@ final class MailboxController extends AbstractController
     /**
      * @param array<string,mixed>|null $source
      *
-     * @return array{to:string,cc:string,bcc:string,subject:string,body:string,keep:list<int>}
+     * @return array{to:string,cc:string,bcc:string,subject:string,body:string,html:string,keep:list<int>}
      */
     private function prefill(string $mode, ?array $source, Request $request): array
     {
-        $form = ['to' => '', 'cc' => '', 'bcc' => '', 'subject' => '', 'body' => '', 'keep' => []];
+        $form = ['to' => '', 'cc' => '', 'bcc' => '', 'subject' => '', 'body' => '', 'html' => '', 'keep' => []];
 
         if (null === $source) {
             return ['to' => trim($request->query->getString('to'))] + $form;
@@ -367,19 +373,26 @@ final class MailboxController extends AbstractController
         $all = array_column($source['attachments'], 'index');
 
         if ('draft' === $mode) {
-            return ['to' => $source['to'], 'cc' => $source['cc'], 'bcc' => $source['bcc'], 'subject' => $source['subject'], 'body' => $source['text'], 'keep' => $all];
+            return [
+                'to' => $source['to'], 'cc' => $source['cc'], 'bcc' => $source['bcc'], 'subject' => $source['subject'],
+                'body' => $source['text'], 'html' => $this->quotable($source), 'keep' => $all,
+            ];
         }
 
         if ('forward' === $mode) {
+            $labels = [
+                'title' => $this->t('forward.title'),
+                'from' => $this->t('forward.from'),
+                'date' => $this->t('forward.date'),
+                'subject' => $this->t('forward.subject'),
+                'to' => $this->t('forward.to'),
+            ];
+            $date = $this->when($source['date']);
+
             return [
                 'subject' => MailComposer::forwardSubject($source['subject']),
-                'body' => MailComposer::forwarded($source['text'], $source['from'], $source['to'], $source['subject'], $this->when($source['date']), [
-                    'title' => $this->t('forward.title'),
-                    'from' => $this->t('forward.from'),
-                    'date' => $this->t('forward.date'),
-                    'subject' => $this->t('forward.subject'),
-                    'to' => $this->t('forward.to'),
-                ]),
+                'body' => MailComposer::forwarded($source['text'], $source['from'], $source['to'], $source['subject'], $date, $labels),
+                'html' => MailComposer::forwardedHtml($this->quotable($source), $source['from'], $source['to'], $source['subject'], $date, $labels),
                 'keep' => $all,
             ] + $form;
         }
@@ -389,6 +402,7 @@ final class MailboxController extends AbstractController
         $form['to'] = $own ? $source['to'] : $source['replyTo'];
         $form['subject'] = MailComposer::replySubject($source['subject']);
         $form['body'] = MailComposer::quote($source['text'], $this->intro($source));
+        $form['html'] = MailComposer::quoteHtml($this->quotable($source), $this->intro($source));
 
         if ('replyall' === $mode) {
             $seen = [mb_strtolower($this->mailbox->address()) => true, mb_strtolower($this->mailbox->accountUser()) => true];
@@ -532,6 +546,16 @@ final class MailboxController extends AbstractController
         $author = '' !== $source['from'] ? $source['from'] : $this->t('unknown_sender');
 
         return '' === $date ? $this->t('compose.wrote', ['{author}' => $author]) : $this->t('compose.wrote_on', ['{date}' => $date, '{author}' => $author]);
+    }
+
+    /**
+     * The received message as editor HTML: its own formatting when it has HTML, otherwise its text.
+     *
+     * @param array<string,mixed> $source
+     */
+    private function quotable(array $source): string
+    {
+        return \is_string($source['html']) ? OutgoingHtml::fromReceived($source['html']) : OutgoingHtml::fromText((string) $source['text']);
     }
 
     private function when(?\DateTimeInterface $date): string

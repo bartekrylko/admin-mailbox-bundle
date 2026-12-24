@@ -1,8 +1,9 @@
 # Admin mailbox bundle
 
 A mail client for an EasyAdmin 5 panel (texts in Polish and English) (Symfony 7.4 or 8): folders, search, reading, replies,
-forwarding, drafts and attachments. The mailbox is read live over IMAP; nothing is copied to the
-database except the senders whose outside pictures are shown without asking.
+forwarding, drafts and attachments. Mail is written in a formatting editor (bold, italics, lists, quotes,
+links) and goes out as simple HTML with a plain text part. The mailbox is read live over IMAP; nothing is
+copied to the database except the senders whose outside pictures are shown without asking.
 
 The package holds no account data. The application gives the mailbox through its environment.
 
@@ -51,6 +52,15 @@ Mail goes out through the application's mailer transport, so the transport must 
 - Attachments are always downloads, never shown on the panel's origin.
 - Every state change is a POST with a CSRF token; every action checks `role`.
 - Errors of the IMAP connection are logged by class only: their text can quote the login.
+- Written HTML is cleaned twice: in the browser by DOMPurify, on the server by `symfony/html-sanitizer`,
+  down to blocks, line breaks, bold, italics, underline, strikethrough, lists, quotes and http(s)/mailto
+  links. Quotes get their style inline, because Outlook ignores stylesheets.
+
+## Bundled scripts
+
+`public/vendor/` holds [Squire](https://github.com/neilj/Squire) 2.4.11 (MIT), the editor, and
+[DOMPurify](https://github.com/cure53/DOMPurify) 3.5.2 (Apache-2.0, dual-licensed with MPL-2.0), with their
+licence files. Without script the form falls back to a plain text box.
 
 ## Development
 

@@ -137,12 +137,17 @@ final class AdminMailbox
 
         $empty = ['html' => null, 'inline' => [], 'attachments' => [], 'messageId' => null, 'inReplyTo' => null, 'references' => []];
 
-        if ($head->size() > self::MAX_BYTES) {
-            return $this->summary($head) + ['text' => '', 'tooLarge' => true] + $empty;
+        // Set outright: a server may not mark a message read just because its body was fetched.
+        $read = $this->markReadOnOpen && !$head->isSeen();
+        if ($read) {
+            $this->store($folder, [$uid], '\\Seen', '+');
         }
 
-        $query = $this->folder($folder)->messages()->withHeaders()->withBody()->withFlags();
-        $message = ($this->markReadOnOpen ? $query->markAsRead() : $query)->find($uid);
+        if ($head->size() > self::MAX_BYTES) {
+            return ['seen' => $head->isSeen() || $read] + $this->summary($head) + ['text' => '', 'tooLarge' => true] + $empty;
+        }
+
+        $message = $this->folder($folder)->messages()->withHeaders()->withBody()->withFlags()->find($uid);
 
         if (null === $message) {
             return null;
@@ -168,7 +173,7 @@ final class AdminMailbox
             $text = trim((string) preg_replace("/\n\s*\n+/", "\n\n", $text));
         }
 
-        return $this->summary($message) + [
+        return ['seen' => $message->isSeen() || $read] + $this->summary($message) + [
             'text' => (string) $text,
             'html' => $html,
             'inline' => null === $html ? [] : $this->inlinePictures($message),

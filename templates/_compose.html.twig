@@ -7,7 +7,7 @@
   <div class="alert alert-danger">{{ problem }}</div>
 {% endfor %}
 
-<form class="mail-compose" method="post" enctype="multipart/form-data" data-mail-compose action="{{ path('admin_mail_compose', here|merge({mode: compose.mode, uid: compose.uid})) }}">
+<form class="mail-compose" method="post" enctype="multipart/form-data" data-mail-compose data-mail-mode="{{ compose.mode }}" action="{{ path('admin_mail_compose', here|merge({mode: compose.mode, uid: compose.uid})) }}">
   <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_compose') }}">
 
   <label class="form-label" for="mail-to">{{ 'compose.to'|trans }}</label>
@@ -24,8 +24,29 @@
   <label class="form-label" for="mail-subject">{{ 'compose.subject'|trans }}</label>
   <input id="mail-subject" class="form-control" type="text" name="subject" value="{{ form.subject }}" maxlength="500">
 
-  <label class="form-label" for="mail-text">{{ 'compose.body'|trans }}</label>
-  <textarea id="mail-text" class="form-control" name="body" rows="14">{{ "\n" ~ form.body }}</textarea>
+  <label class="form-label" id="mail-text-label" for="mail-text">{{ 'compose.body'|trans }}</label>
+  <textarea id="mail-text" class="form-control" name="body" rows="14" data-mail-text>{{ "\n" ~ form.body }}</textarea>
+  {# Filled and sent by the editor only; without script the plain text above is used. #}
+  <textarea name="body_html" hidden data-mail-html>{{ form.html }}</textarea>
+  <div class="mail-editor" data-mail-editor hidden>
+    <div id="mail-editor-area" class="mail-editor__area" role="textbox" aria-multiline="true" aria-labelledby="mail-text-label" data-mail-editor-area></div>
+    <div class="mail-editor__tools" role="toolbar" aria-label="{{ 'editor.tools'|trans }}" aria-controls="mail-editor-area">
+      {% for group in [['undo', 'redo'], ['bold', 'italic', 'underline', 'strike'], ['ol', 'ul', 'quote'], ['link', 'clear']] %}
+        <span class="mail-editor__group">
+          {% for command in group %}
+            {% set icon = {undo: 'rotate-left', redo: 'rotate-right', bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strikethrough', ol: 'list-ol', ul: 'list-ul', quote: 'quote-right', link: 'link', clear: 'text-slash'}[command] %}
+            <button type="button" class="mail-editor__button" data-command="{{ command }}" title="{{ ('editor.' ~ command)|trans }}" aria-label="{{ ('editor.' ~ command)|trans }}"{{ command in ['bold', 'italic', 'underline', 'strike', 'ol', 'ul', 'quote', 'link'] ? ' aria-pressed="false"' : '' }}><i class="fa fa-{{ icon }}"></i></button>
+          {% endfor %}
+        </span>
+      {% endfor %}
+      <span class="mail-editor__link" data-mail-link hidden>
+        <label class="visually-hidden" for="mail-link-url">{{ 'editor.link_url'|trans }}</label>
+        <input id="mail-link-url" class="form-control form-control-sm" type="text" inputmode="url" autocomplete="off" placeholder="https://" data-mail-link-url>
+        <button type="button" class="btn btn-sm btn-primary" data-command="link-apply">{{ 'editor.link_apply'|trans }}</button>
+        <button type="button" class="btn btn-sm btn-link" data-command="link-cancel">{{ 'editor.link_cancel'|trans }}</button>
+      </span>
+    </div>
+  </div>
 
   {% if compose.files %}
     <fieldset class="mail-kept">
