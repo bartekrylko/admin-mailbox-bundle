@@ -17,7 +17,7 @@ final class OutgoingHtml
 {
     private const MAX_INPUT = 2_000_000;
 
-    private const ALLOWED = ['div', 'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'ul', 'ol', 'li', 'blockquote'];
+    private const ALLOWED = ['div', 'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'ul', 'ol', 'li', 'blockquote', 'tbody', 'thead', 'tfoot', 'tr'];
 
     private const DROPPED = [
         'head', 'title', 'meta', 'link', 'style', 'script', 'template', 'noscript', 'iframe', 'frame', 'object', 'embed',
@@ -25,21 +25,35 @@ final class OutgoingHtml
         'option', 'textarea',
     ];
 
-    // Layout blocks of received mail become plain blocks, so their texts stay on separate lines.
+    // Blocks of received mail become plain blocks, so their texts stay on separate lines. Tables stay:
+    // Outlook draws them most reliably of all, and a price list must keep its columns.
     private const BLOCKS = [
-        'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section',
-        'article', 'header', 'footer', 'main', 'nav', 'aside', 'center', 'address', 'figure', 'figcaption', 'dl', 'dt',
-        'dd', 'pre', 'hr',
+        'caption', 'section', 'article', 'header', 'footer', 'main', 'nav', 'aside', 'center', 'address', 'figure',
+        'figcaption', 'dl', 'dt', 'dd', 'pre', 'hr',
     ];
 
-    // Outlook ignores stylesheets, so the look of a quote travels on the element itself.
-    private const QUOTE_STYLE = 'margin:0 0 0 .8ex;border-left:1px solid #cccccc;padding-left:1ex';
+    private const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
+    private const BLOCK_LEVEL = ['div', 'p', 'ul', 'ol', 'li', 'blockquote', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'br'];
+
+    // Outlook draws with Word and ignores stylesheets: every look the mail needs is on the element.
+    private const INLINE_STYLES = [
+        '<blockquote>' => '<blockquote style="margin:0 0 0 6px;border-left:1px solid #cccccc;padding-left:8px">',
+        '<ul>' => '<ul style="margin-top:0;margin-bottom:0">',
+        '<ol>' => '<ol style="margin-top:0;margin-bottom:0">',
+        '<p>' => '<p style="margin:0 0 1em 0">',
+        '<td>' => '<td style="padding:2px 6px">',
+        '<th>' => '<th style="padding:2px 6px">',
+    ];
 
     private static ?HtmlSanitizer $sanitizer = null;
 
     public static function clean(string $html): string
     {
-        return trim(self::sanitizer()->sanitize($html));
+        // The editor keeps typed spaces as they are (white-space: pre-wrap); in a mail a second space would vanish.
+        $html = str_replace("\u{200B}", '', trim(self::sanitizer()->sanitize($html)));
+
+        return self::breakableSpaces((string) preg_replace('/ (?= )/', "\u{00A0}", $html));
     }
 
     public static function fromReceived(string $html): string
@@ -51,25 +65,73 @@ final class OutgoingHtml
             return '';
         }
 
-        foreach (self::BLOCKS as $tag) {
+        // Line breaks of preformatted text would collapse once it is a plain block.
+        $xpath = new \Dom\XPath($document);
+        foreach (iterator_to_array($body->getElementsByTagName('pre')) as $pre) {
+            foreach (iterator_to_array($xpath->query('.//text()', $pre)) as $text) {
+                if (!$text instanceof \Dom\Text) {
+                    continue;
+                }
+                $lines = explode("\n", $text->data);
+                foreach ($lines as $i => $line) {
+                    if ($i > 0) {
+                        $text->before($document->createElement('br'));
+                    }
+                    $text->before($line);
+                }
+                $text->remove();
+            }
+        }
+
+        // A picture is not carried (it may be a tracker); what it shows is, when it says so.
+        foreach (iterator_to_array($body->getElementsByTagName('img')) as $image) {
+            $alt = trim((string) $image->getAttribute('alt'));
+            '' === $alt ? $image->remove() : $image->replaceWith('['.$alt.']');
+        }
+
+        // Line breaks and indents of the source are no text; the editor shows spaces as typed.
+        foreach (iterator_to_array($xpath->query('//text()', $body)) as $text) {
+            if ($text instanceof \Dom\Text) {
+                $text->data = (string) preg_replace('/[ \t\r\n\f]+/', ' ', $text->data);
+            }
+        }
+
+        foreach ([...self::BLOCKS, ...self::HEADINGS] as $tag) {
             foreach (iterator_to_array($body->getElementsByTagName($tag)) as $element) {
                 $div = $document->createElement('div');
+                $inner = \in_array($tag, self::HEADINGS, true) ? $div->appendChild($document->createElement('b')) : $div;
                 while (null !== $element->firstChild) {
-                    $div->appendChild($element->firstChild);
+                    $inner->appendChild($element->firstChild);
                 }
                 $element->replaceWith($div);
+            }
+        }
+
+        // A space between two blocks would show as an empty line in the editor, and not in the mail.
+        foreach (iterator_to_array($xpath->query('//text()', $body)) as $text) {
+            if ($text instanceof \Dom\Text && '' === trim($text->data)
+                && (self::isBlock($text->previousSibling) || self::isBlock($text->nextSibling) || self::isBlock($text->parentNode, ['table', 'tbody', 'thead', 'tfoot', 'tr', 'ul', 'ol']))) {
+                $text->remove();
             }
         }
 
         return self::clean($body->innerHTML);
     }
 
+    /**
+     * @param list<string> $tags
+     */
+    private static function isBlock(?\Dom\Node $node, array $tags = self::BLOCK_LEVEL): bool
+    {
+        return $node instanceof \Dom\Element && \in_array(strtolower($node->localName), $tags, true);
+    }
+
     public static function fromText(string $text): string
     {
-        $lines = preg_split('/\R/', rtrim($text)) ?: [];
+        $lines = preg_split('/\R/u', rtrim($text)) ?: [];
 
         return implode('', array_map(
-            static fn (string $line): string => '' === trim($line) ? '<div><br></div>' : '<div>'.htmlspecialchars($line, ENT_QUOTES | ENT_HTML5).'</div>',
+            static fn (string $line): string => '' === trim($line) ? '<div><br></div>' : '<div>'.htmlspecialchars($line, ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE).'</div>',
             $lines,
         ));
     }
@@ -80,15 +142,27 @@ final class OutgoingHtml
     }
 
     /**
-     * The whole message: a cleaned body in a frame with the font, as webmail sends it.
+     * The whole message: a cleaned body (no attributes but links) in a frame with the font, as webmail sends it.
      */
     public static function document(string $cleanBody): string
     {
-        $body = str_replace('<blockquote>', '<blockquote style="'.self::QUOTE_STYLE.'">', $cleanBody);
-
-        return '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>'
-            .'<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">'.$body.'</div>'
+        return '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body>'
+            .'<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px">'.strtr($cleanBody, self::INLINE_STYLES).'</div>'
             .'</body></html>';
+    }
+
+    /**
+     * The editor types a space before formatting as a no-break space, which glues a whole line
+     * into one word that Outlook never wraps. One between words becomes a plain space again;
+     * runs of spaces and a lone space holding an empty line keep theirs.
+     */
+    private static function breakableSpaces(string $html): string
+    {
+        return (string) preg_replace_callback(
+            '/(?<=(.))\x{00A0}(?=(.))/su',
+            static fn (array $m): string => preg_match('/[\s\x{00A0}]/u', $m[1].$m[2]) || ('>' === $m[1] && '<' === $m[2]) ? "\u{00A0}" : ' ',
+            $html,
+        );
     }
 
     private static function sanitizer(): HtmlSanitizer
@@ -100,6 +174,9 @@ final class OutgoingHtml
         $config = (new HtmlSanitizerConfig())
             ->defaultAction(HtmlSanitizerAction::Block)
             ->allowElement('a', ['href'])
+            ->allowElement('table', ['border', 'cellpadding', 'cellspacing'])
+            ->allowElement('td', ['colspan', 'rowspan'])
+            ->allowElement('th', ['colspan', 'rowspan'])
             ->allowLinkSchemes(['http', 'https', 'mailto'])
             ->allowRelativeLinks(false)
             ->withMaxInputLength(self::MAX_INPUT);

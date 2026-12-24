@@ -43,7 +43,7 @@ final class MailComposer
 
         $lines = array_map(
             static fn(string $line): string => '> ' . $line,
-            preg_split('/\R/', rtrim($text)) ?: [],
+            preg_split('/\R/u', rtrim($text)) ?: [],
         );
 
         return "\n\n" . $intro . "\n" . implode("\n", $lines);
@@ -99,7 +99,7 @@ final class MailComposer
     public static function hasOwnText(string $body, string $intro): bool
     {
         $own = array_filter(
-            preg_split('/\R/', $body) ?: [],
+            preg_split('/\R/u', $body) ?: [],
             static fn(string $line): bool => !str_starts_with(ltrim($line), '>') && trim($line) !== trim($intro),
         );
 
@@ -193,7 +193,7 @@ final class MailComposer
 
     private static function escape(string $text): string
     {
-        return htmlspecialchars($text, ENT_QUOTES | ENT_HTML5);
+        return htmlspecialchars($text, ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE);
     }
 
     private static function messageId(?string $id): ?string

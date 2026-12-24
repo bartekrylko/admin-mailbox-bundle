@@ -91,6 +91,8 @@
       editor.focus();
     };
     const applyLink = () => {
+      // Read before the editor reuses the range for the inserted text.
+      const typed = selection?.collapsed ?? false;
       let url = linkUrl.value.trim();
       if (url !== '' && !/^(https?:|mailto:)/i.test(url)) {
         url = url.includes('@') && !url.includes('/') ? `mailto:${url}` : `https://${url}`;
@@ -100,6 +102,12 @@
         editor.removeLink();
       } else if (/^(https?:\/\/[^\s]+|mailto:[^\s]+)$/i.test(url)) {
         editor.makeLink(url);
+        // An address inserted at the cursor stays selected; writing on must not replace it.
+        if (typed) {
+          const range = editor.getSelection();
+          range.collapse(false);
+          editor.setSelection(range);
+        }
       }
     };
     linkUrl.addEventListener('keydown', (event) => {

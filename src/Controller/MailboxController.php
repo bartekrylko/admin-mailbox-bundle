@@ -213,6 +213,8 @@ final class MailboxController extends AbstractController
                 $form['html'] = '1' === $request->request->getString('editor') ? OutgoingHtml::clean($request->request->getString('body_html')) : '';
                 if ('' !== $form['html']) {
                     $form['body'] = OutgoingHtml::text($form['html']);
+                    // An emptied editor still holds an empty line; such a mail has no text at all.
+                    $form['html'] = '' === $form['body'] ? '' : $form['html'];
                 }
                 $form['keep'] = array_values(array_map('intval', array_filter((array) ($request->request->all()['keep'] ?? []), 'is_scalar')));
 
