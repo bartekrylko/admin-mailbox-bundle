@@ -1,0 +1,47 @@
+{% trans_default_domain 'admin_mailbox' %}
+{% set form = compose.form %}
+<a class="mail-back" href="{{ path('admin_mail_index', here) }}"><i class="fa fa-arrow-left me-1"></i> {{ 'back'|trans }}</a>
+<h2 class="mail-compose__title">{{ ('compose.' ~ compose.mode)|trans }}</h2>
+
+{% for problem in errors %}
+  <div class="alert alert-danger">{{ problem }}</div>
+{% endfor %}
+
+<form class="mail-compose" method="post" enctype="multipart/form-data" data-mail-compose action="{{ path('admin_mail_compose', here|merge({mode: compose.mode, uid: compose.uid})) }}">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_compose') }}">
+
+  <label class="form-label" for="mail-to">{{ 'compose.to'|trans }}</label>
+  <input id="mail-to" class="form-control" type="text" name="to" value="{{ form.to }}" autocomplete="off" placeholder="{{ 'compose.to_hint'|trans }}">
+
+  <details class="mail-more"{{ form.cc or form.bcc ? ' open' : '' }}>
+    <summary>{{ 'compose.cc_bcc'|trans }}</summary>
+    <label class="form-label" for="mail-cc">{{ 'compose.cc'|trans }}</label>
+    <input id="mail-cc" class="form-control" type="text" name="cc" value="{{ form.cc }}" autocomplete="off">
+    <label class="form-label" for="mail-bcc">{{ 'compose.bcc'|trans }}</label>
+    <input id="mail-bcc" class="form-control" type="text" name="bcc" value="{{ form.bcc }}" autocomplete="off">
+  </details>
+
+  <label class="form-label" for="mail-subject">{{ 'compose.subject'|trans }}</label>
+  <input id="mail-subject" class="form-control" type="text" name="subject" value="{{ form.subject }}" maxlength="500">
+
+  <label class="form-label" for="mail-text">{{ 'compose.body'|trans }}</label>
+  <textarea id="mail-text" class="form-control" name="body" rows="14">{{ "\n" ~ form.body }}</textarea>
+
+  {% if compose.files %}
+    <fieldset class="mail-kept">
+      <legend class="form-label">{{ 'compose.kept_files'|trans }}</legend>
+      {% for file in compose.files %}
+        <label><input type="checkbox" name="keep[]" value="{{ file.index }}"{{ file.index in form.keep ? ' checked' : '' }}> {{ file.name }}</label>
+      {% endfor %}
+    </fieldset>
+  {% endif %}
+
+  <label class="form-label" for="mail-files">{{ 'compose.add_files'|trans }}</label>
+  <input id="mail-files" class="form-control" type="file" name="files[]" multiple>
+
+  <div class="mail-compose__buttons">
+    <button class="btn btn-primary" type="submit" name="intent" value="send"><i class="fa fa-paper-plane me-1"></i> {{ 'compose.send'|trans }}</button>
+    <button class="btn btn-secondary" type="submit" name="intent" value="draft"><i class="fa fa-floppy-disk me-1"></i> {{ 'compose.save_draft'|trans }}</button>
+    <a class="btn btn-link" href="{{ path('admin_mail_index', here) }}">{{ 'compose.discard'|trans }}</a>
+  </div>
+</form>

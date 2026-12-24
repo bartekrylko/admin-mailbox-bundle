@@ -1,0 +1,78 @@
+{% trans_default_domain 'admin_mailbox' %}
+{% set reply = here|merge({uid: message.uid}) %}
+<header class="mail-head">
+  <a class="mail-back" href="{{ path('admin_mail_index', here) }}"><i class="fa fa-arrow-left me-1"></i> {{ 'back'|trans }}</a>
+
+  <form class="mail-actions" method="post" action="{{ path('admin_mail_action', here) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
+    <input type="hidden" name="uids[]" value="{{ message.uid }}">
+    <input type="hidden" name="from" value="reader">
+    {% if role == 'drafts' %}
+      <a class="btn btn-primary" href="{{ path('admin_mail_compose', reply|merge({mode: 'draft'})) }}"><i class="fa fa-pen me-1"></i> {{ 'action.edit_draft'|trans }}</a>
+    {% else %}
+      <a class="btn btn-primary" href="{{ path('admin_mail_compose', reply|merge({mode: 'reply'})) }}"><i class="fa fa-reply me-1"></i> {{ 'action.reply'|trans }}</a>
+      <a class="btn btn-secondary" href="{{ path('admin_mail_compose', reply|merge({mode: 'replyall'})) }}"><i class="fa fa-reply-all me-1"></i> {{ 'action.reply_all'|trans }}</a>
+      <a class="btn btn-secondary" href="{{ path('admin_mail_compose', reply|merge({mode: 'forward'})) }}"><i class="fa fa-share me-1"></i> {{ 'action.forward'|trans }}</a>
+    {% endif %}
+    <button class="btn btn-secondary" type="submit" name="action" value="delete" title="{{ (role == 'trash' ? 'action.purge' : 'action.delete')|trans }}" aria-label="{{ 'action.delete'|trans }}"><i class="fa fa-trash"></i></button>
+    <button class="btn btn-secondary" type="submit" name="action" value="{{ message.flagged ? 'unflag' : 'flag' }}" title="{{ (message.flagged ? 'action.unflag' : 'action.flag')|trans }}" aria-label="{{ (message.flagged ? 'action.unflag' : 'action.flag')|trans }}"><i class="fa fa-star{{ message.flagged ? ' mail-star' : '' }}"></i></button>
+    <button class="btn btn-secondary" type="submit" name="action" value="unseen" title="{{ 'action.unseen_one'|trans }}" aria-label="{{ 'action.unseen_one'|trans }}"><i class="fa fa-envelope"></i></button>
+    {% if role in ['trash', 'junk'] %}
+      <button class="btn btn-secondary" type="submit" name="action" value="inbox" title="{{ (role == 'junk' ? 'action.not_junk' : 'action.restore')|trans }}" aria-label="{{ 'action.inbox'|trans }}"><i class="fa fa-inbox"></i></button>
+    {% elseif role != 'drafts' %}
+      <button class="btn btn-secondary" type="submit" name="action" value="junk" title="{{ 'action.junk'|trans }}" aria-label="{{ 'action.junk'|trans }}"><i class="fa fa-ban"></i></button>
+    {% endif %}
+  </form>
+
+  <h2>{{ message.subject ?: 'no_subject'|trans }}</h2>
+  <div class="mail-sender">
+    <span class="mail-avatar" style="--hue: {{ message.hue }}" aria-hidden="true">{{ message.initial }}</span>
+    <div>
+      <strong>{{ message.from ?: 'unknown_sender'|trans }}</strong>
+      <span>{{ 'header.to'|trans({'{list}': message.to}) }}</span>
+      {% if message.cc %}<span>{{ 'header.cc'|trans({'{list}': message.cc}) }}</span>{% endif %}
+      {% if message.bcc %}<span>{{ 'header.bcc'|trans({'{list}': message.bcc}) }}</span>{% endif %}
+    </div>
+    <time>{{ message.date ? message.date|date('d.m.Y H:i', timezone) : '' }}</time>
+  </div>
+</header>
+
+{% if message.remote|default(0) %}
+  <form class="mail-images" method="post" action="{{ path('admin_mail_images', reply) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_images') }}">
+    {% if not message.asked %}
+      <span><i class="fa fa-image me-1"></i> {{ 'images.hidden'|trans }}</span>
+      <button class="btn btn-sm btn-secondary" type="submit" name="choice" value="once">{{ 'images.show'|trans }}</button>
+    {% else %}
+      <span><i class="fa fa-image me-1"></i> {{ (message.loaded < message.remote ? 'images.some' : 'images.all')|trans({'{loaded}': message.loaded, '{total}': message.remote}) }}</span>
+    {% endif %}
+    {% if message.trusted %}
+      <button class="btn btn-sm btn-link" type="submit" name="choice" value="never">{{ 'images.never'|trans }}</button>
+    {% elseif message.mayTrust %}
+      <button class="btn btn-sm btn-link" type="submit" name="choice" value="always">{{ 'images.always'|trans }}</button>
+    {% endif %}
+  </form>
+{% endif %}
+
+{% if message.tooLarge %}
+  <p class="mail-note">{{ 'too_large'|trans }}</p>
+{% elseif message.document is defined %}
+  {# No scripts and no same-origin access; the document itself allows no network. #}
+  <iframe class="mail-body" title="{{ 'message'|trans }}" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="{{ message.document }}"></iframe>
+{% else %}
+  <p class="mail-note">{{ 'no_content'|trans }}</p>
+{% endif %}
+
+{% set files = message.attachments|filter(f => not f.inline) %}
+{% if files is not empty %}
+  <ul class="mail-attachments">
+    {% for file in files %}
+      <li>
+        <a href="{{ path('admin_mail_attachment', {uid: message.uid, index: file.index, folder: folder}) }}"><i class="fa fa-paperclip me-1"></i>{{ file.name }}</a>
+        {% if file.name|lower matches '/\\.(exe|com|scr|pif|bat|cmd|js|jse|vbs|wsf|ps1|jar|msi|apk|hta|lnk|html?|svg|iso|img|docm|xlsm|pptm)$/' %}
+          <span class="mail-risky"><i class="fa fa-triangle-exclamation me-1"></i>{{ 'risky'|trans }}</span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}

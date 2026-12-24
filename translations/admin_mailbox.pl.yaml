@@ -1,0 +1,146 @@
+title: Poczta
+refresh: Odśwież
+folders: Foldery
+messages: Wiadomości
+message: Treść wiadomości
+choose_message: Wybierz wiadomość z listy.
+cancel: Anuluj
+back: Lista
+select_all: Zaznacz wszystkie
+select: "Zaznacz: {subject}"
+no_subject: (bez tematu)
+unknown_sender: (nieznany nadawca)
+to_recipient: "Do: {who}"
+flagged: Z gwiazdką
+answered: Odpowiedziano
+too_large: Wiadomość jest za duża, żeby pokazać ją w panelu. Otwórz ją w programie pocztowym.
+no_content: Wiadomość nie ma treści.
+risky: może być niebezpieczny
+
+folder:
+    inbox: Odebrane
+    sent: Wysłane
+    drafts: Szkice
+    junk: Spam
+    trash: Kosz
+
+search:
+    placeholder: Szukaj w tym folderze
+    submit: Szukaj
+    clear: Wyczyść
+
+empty:
+    search: Nic nie pasuje do wyszukiwania.
+    folder: W tym folderze nie ma wiadomości.
+
+pager:
+    newer: Nowsze
+    older: Starsze
+
+header:
+    to: "do {list}"
+    cc: "DW {list}"
+    bcc: "UDW {list}"
+
+action:
+    delete: Usuń
+    delete_chosen: Usuń zaznaczone
+    purge: Usuń na zawsze
+    seen: Oznacz jako przeczytane
+    unseen: Oznacz jako nieprzeczytane
+    unseen_one: Oznacz jako nieprzeczytaną
+    flag: Dodaj gwiazdkę
+    unflag: Usuń gwiazdkę
+    junk: To spam
+    not_junk: To nie spam
+    restore: Przywróć do odebranych
+    inbox: Przenieś do odebranych
+    target: Folder docelowy
+    move_to: Przenieś do…
+    move: Przenieś
+    empty_trash: Opróżnij kosz
+    empty_junk: Opróżnij spam
+    reply: Odpowiedz
+    reply_all: Wszystkim
+    forward: Przekaż
+    edit_draft: Edytuj i wyślij
+
+images:
+    hidden: Obrazki z internetu są ukryte.
+    show: Pokaż obrazki
+    all: "Obrazki: {loaded} z {total}."
+    some: "Obrazki: {loaded} z {total} (reszta niedostępna lub odrzucona)."
+    always: Zawsze pokazuj od tego nadawcy
+    never: Nie pokazuj automatycznie od tego nadawcy
+
+confirm:
+    empty: Usunąć na zawsze wszystkie wiadomości z tego folderu?
+    purge: "Usunąć na zawsze zaznaczone wiadomości ({count})?"
+    cannot_undo: Tego nie można cofnąć.
+
+done:
+    delete: "Przeniesiono do kosza: {count}"
+    purge: "Usunięto na zawsze: {count}"
+    seen: "Oznaczono jako przeczytane: {count}"
+    unseen: "Oznaczono jako nieprzeczytane: {count}"
+    flag: "Oznaczono gwiazdką: {count}"
+    unflag: "Usunięto gwiazdkę: {count}"
+    junk: "Przeniesiono do spamu: {count}"
+    inbox: "Przeniesiono do odebranych: {count}"
+    move: "Przeniesiono: {count}"
+
+compose:
+    new: Nowa wiadomość
+    reply: Odpowiedź
+    replyall: Odpowiedź do wszystkich
+    forward: Przekazanie
+    draft: Szkic
+    to: Do
+    to_hint: adresy oddzielone przecinkami
+    cc_bcc: DW / UDW
+    cc: Do wiadomości (DW)
+    bcc: Ukryte (UDW)
+    subject: Temat
+    body: Treść
+    kept_files: Załączniki z wiadomości
+    add_files: Dodaj załączniki (razem do 15 MB)
+    send: Wyślij
+    save_draft: Zapisz szkic
+    discard: Odrzuć
+    wrote: "{author} napisał(a):"
+    wrote_on: "{date}, {author} napisał(a):"
+
+forward:
+    title: Przekazana wiadomość
+    from: Od
+    date: Data
+    subject: Temat
+    to: Do
+
+flash:
+    expired: Sesja formularza wygasła. Spróbuj ponownie.
+    choose_first: Najpierw zaznacz wiadomości.
+    choose_target: Wybierz folder docelowy.
+    gone: Nie ma już tej wiadomości.
+    draft_saved: Szkic zapisany.
+    sent: Wiadomość wysłana.
+    sent_not_filed: Wiadomość wysłana, ale nie udało się zapisać jej w folderze „Wysłane”.
+
+error:
+    not_configured: Poczta nie jest skonfigurowana (brak konta skrzynki).
+    connection: Nie udało się połączyć ze skrzynką. Spróbuj za chwilę.
+    no_such_folder: Nie ma takiego folderu.
+    already_in_trash: Ta wiadomość już jest w koszu.
+    purge_only_from_trash: Na zawsze można usuwać tylko z kosza.
+    empty_only_trash_or_junk: Opróżnić można tylko kosz i spam.
+    unknown_action: Nieznana operacja.
+    too_many_recipients: "Za dużo odbiorców (najwyżej {max})."
+    attachments_too_large: Załączniki są za duże. Razem mogą mieć najwyżej 15 MB.
+    choose_files_again: Wybierz załączniki jeszcze raz.
+    upload_failed: "Nie udało się przesłać pliku „{name}” (za duży?)."
+    no_recipient: Podaj odbiorcę.
+    no_reply_text: Wpisz treść odpowiedzi.
+    no_text: Wpisz treść wiadomości.
+    bad_address: Jeden z adresów jest nieprawidłowy.
+    send_failed: Nie udało się wysłać. Treść została w formularzu, spróbuj ponownie.
+    draft_failed: Nie udało się zapisać szkicu. Treść została w formularzu, spróbuj ponownie.

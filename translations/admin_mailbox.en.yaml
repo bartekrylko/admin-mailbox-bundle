@@ -1,0 +1,146 @@
+title: Mail
+refresh: Refresh
+folders: Folders
+messages: Messages
+message: Message
+choose_message: Choose a message from the list.
+cancel: Cancel
+back: List
+select_all: Select all
+select: "Select: {subject}"
+no_subject: (no subject)
+unknown_sender: (unknown sender)
+to_recipient: "To: {who}"
+flagged: Starred
+answered: Answered
+too_large: The message is too large to show in the panel. Open it in a mail program.
+no_content: The message has no content.
+risky: may be dangerous
+
+folder:
+    inbox: Inbox
+    sent: Sent
+    drafts: Drafts
+    junk: Spam
+    trash: Trash
+
+search:
+    placeholder: Search this folder
+    submit: Search
+    clear: Clear
+
+empty:
+    search: Nothing matches the search.
+    folder: There are no messages in this folder.
+
+pager:
+    newer: Newer
+    older: Older
+
+header:
+    to: "to {list}"
+    cc: "cc {list}"
+    bcc: "bcc {list}"
+
+action:
+    delete: Delete
+    delete_chosen: Delete the chosen messages
+    purge: Delete for good
+    seen: Mark as read
+    unseen: Mark as unread
+    unseen_one: Mark as unread
+    flag: Add a star
+    unflag: Remove the star
+    junk: This is spam
+    not_junk: Not spam
+    restore: Restore to the inbox
+    inbox: Move to the inbox
+    target: Target folder
+    move_to: Move to…
+    move: Move
+    empty_trash: Empty the trash
+    empty_junk: Empty spam
+    reply: Reply
+    reply_all: Reply all
+    forward: Forward
+    edit_draft: Edit and send
+
+images:
+    hidden: Pictures from the internet are hidden.
+    show: Show pictures
+    all: "Pictures: {loaded} of {total}."
+    some: "Pictures: {loaded} of {total} (the rest unavailable or refused)."
+    always: Always show from this sender
+    never: Do not show from this sender automatically
+
+confirm:
+    empty: Delete every message in this folder for good?
+    purge: "Delete the chosen messages ({count}) for good?"
+    cannot_undo: This cannot be undone.
+
+done:
+    delete: "Moved to the trash: {count}"
+    purge: "Deleted for good: {count}"
+    seen: "Marked as read: {count}"
+    unseen: "Marked as unread: {count}"
+    flag: "Starred: {count}"
+    unflag: "Star removed: {count}"
+    junk: "Moved to spam: {count}"
+    inbox: "Moved to the inbox: {count}"
+    move: "Moved: {count}"
+
+compose:
+    new: New message
+    reply: Reply
+    replyall: Reply to all
+    forward: Forward
+    draft: Draft
+    to: To
+    to_hint: addresses separated by commas
+    cc_bcc: Cc / Bcc
+    cc: Copy (Cc)
+    bcc: Hidden copy (Bcc)
+    subject: Subject
+    body: Message
+    kept_files: Attachments of the message
+    add_files: Add attachments (up to 15 MB together)
+    send: Send
+    save_draft: Save draft
+    discard: Discard
+    wrote: "{author} wrote:"
+    wrote_on: "On {date}, {author} wrote:"
+
+forward:
+    title: Forwarded message
+    from: From
+    date: Date
+    subject: Subject
+    to: To
+
+flash:
+    expired: The form session expired. Try again.
+    choose_first: Choose messages first.
+    choose_target: Choose the target folder.
+    gone: The message is no longer there.
+    draft_saved: Draft saved.
+    sent: Message sent.
+    sent_not_filed: Message sent, but it could not be saved in the "Sent" folder.
+
+error:
+    not_configured: Mail is not set up (no mailbox account).
+    connection: Could not connect to the mailbox. Try again in a moment.
+    no_such_folder: There is no such folder.
+    already_in_trash: This message is already in the trash.
+    purge_only_from_trash: Only messages in the trash can be deleted for good.
+    empty_only_trash_or_junk: Only the trash and spam can be emptied.
+    unknown_action: Unknown action.
+    too_many_recipients: "Too many recipients (at most {max})."
+    attachments_too_large: The attachments are too large. Together they can have at most 15 MB.
+    choose_files_again: Choose the attachments again.
+    upload_failed: "Could not upload the file \"{name}\" (too large?)."
+    no_recipient: Enter a recipient.
+    no_reply_text: Write the reply.
+    no_text: Write the message.
+    bad_address: One of the addresses is not valid.
+    send_failed: Could not send. The text is still in the form; try again.
+    draft_failed: Could not save the draft. The text is still in the form; try again.

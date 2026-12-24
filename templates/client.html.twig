@@ -1,0 +1,68 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+{% trans_default_domain 'admin_mailbox' %}
+
+{% block body_class %}{{ parent() }} ea-content-width-full mail-page{% endblock %}
+{% block head_stylesheets %}{{ parent() }}<link rel="stylesheet" href="{{ asset('bundles/adminmailbox/mail.css') }}">{% endblock %}
+{% block content_title %}{{ 'title'|trans }}{% endblock %}
+
+{% block page_actions %}
+  <a class="btn btn-secondary" href="{{ path('admin_mail_index', here) }}"><i class="fa fa-rotate me-1"></i> {{ 'refresh'|trans }}</a>
+  <a class="btn btn-primary" href="{{ path('admin_mail_compose', here) }}"><i class="fa fa-pen me-1"></i> {{ 'compose.new'|trans }}</a>
+{% endblock %}
+
+{% block main %}
+  {% for type, messages in app.flashes %}
+    {% for flashMessage in messages %}
+      <div class="alert alert-{{ type }}">{{ flashMessage }}</div>
+    {% endfor %}
+  {% endfor %}
+
+  {% if error %}
+    <div class="alert alert-danger">{{ error }}</div>
+  {% endif %}
+
+  {% if folders or compose %}
+    {% set icons = {inbox: 'fa-inbox', sent: 'fa-paper-plane', drafts: 'fa-file', junk: 'fa-ban', trash: 'fa-trash'} %}
+    <div class="mail-client{{ message or compose or confirm ? ' is-reading' : '' }}">
+      <nav class="mail-side" aria-label="{{ 'folders'|trans }}">
+        {% for item in folders %}
+          {% set label = item.role ? ('folder.' ~ item.role)|trans : item.label %}
+          <a class="mail-folder{{ item.path == folder ? ' is-active' : '' }}" href="{{ path('admin_mail_index', {folder: item.path}) }}" title="{{ label }}">
+            <i class="fa {{ icons[item.role]|default('fa-folder') }}"></i>
+            <span>{{ label }}</span>
+            {% if item.role == 'inbox' and list and list.unread %}<b>{{ list.unread }}</b>{% endif %}
+          </a>
+        {% endfor %}
+        <p class="mail-account">{{ address }}</p>
+      </nav>
+
+      <section class="mail-pane" aria-label="{{ 'messages'|trans }}">
+        {% include '@AdminMailbox/_list.html.twig' %}
+      </section>
+
+      <section class="mail-reader" aria-label="{{ 'message'|trans }}">
+        {% if confirm %}
+          <form class="mail-confirm" method="post" action="{{ path('admin_mail_action', here) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
+            <input type="hidden" name="action" value="{{ confirm.action }}">
+            <input type="hidden" name="confirmed" value="1">
+            {% for uid in confirm.uids %}<input type="hidden" name="uids[]" value="{{ uid }}">{% endfor %}
+            <p><strong>{{ confirm.question }}</strong><br>{{ 'confirm.cannot_undo'|trans }}</p>
+            <button class="btn btn-danger" type="submit">{{ 'action.purge'|trans }}</button>
+            <a class="btn btn-secondary" href="{{ path('admin_mail_index', here) }}">{{ 'cancel'|trans }}</a>
+          </form>
+        {% elseif compose %}
+          {% include '@AdminMailbox/_compose.html.twig' %}
+        {% elseif message %}
+          {% include '@AdminMailbox/_message.html.twig' %}
+        {% else %}
+          <div class="mail-placeholder">
+            <i class="fa fa-envelope-open"></i>
+            <p>{{ 'choose_message'|trans }}</p>
+          </div>
+        {% endif %}
+      </section>
+    </div>
+  {% endif %}
+  <script src="{{ asset('bundles/adminmailbox/mail.js') }}" defer></script>
+{% endblock %}

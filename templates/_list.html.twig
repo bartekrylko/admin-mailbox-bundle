@@ -1,0 +1,80 @@
+{% trans_default_domain 'admin_mailbox' %}
+<form class="mail-search" method="get" action="{{ path('admin_mail_index') }}" role="search">
+  <input type="hidden" name="folder" value="{{ folder }}">
+  <input class="form-control" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="{{ 'search.placeholder'|trans }}" aria-label="{{ 'search.placeholder'|trans }}">
+  <button class="btn btn-secondary" type="submit" aria-label="{{ 'search.submit'|trans }}"><i class="fa fa-magnifying-glass"></i></button>
+  {% if q %}<a class="btn btn-link" href="{{ path('admin_mail_index', {folder: folder}) }}">{{ 'search.clear'|trans }}</a>{% endif %}
+</form>
+
+{% if list %}
+  <form class="mail-bulk" method="post" action="{{ path('admin_mail_action', here) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
+
+    {% if list.rows %}
+      <div class="mail-tools">
+        <input type="checkbox" class="mail-check" data-mail-all aria-label="{{ 'select_all'|trans }}">
+        <button type="submit" name="action" value="delete" data-mail-bulk title="{{ (role == 'trash' ? 'action.purge' : 'action.delete')|trans }}" aria-label="{{ 'action.delete_chosen'|trans }}"><i class="fa fa-trash"></i></button>
+        <button type="submit" name="action" value="seen" data-mail-bulk title="{{ 'action.seen'|trans }}" aria-label="{{ 'action.seen'|trans }}"><i class="fa fa-envelope-open"></i></button>
+        <button type="submit" name="action" value="unseen" data-mail-bulk title="{{ 'action.unseen'|trans }}" aria-label="{{ 'action.unseen'|trans }}"><i class="fa fa-envelope"></i></button>
+        <button type="submit" name="action" value="flag" data-mail-bulk title="{{ 'action.flag'|trans }}" aria-label="{{ 'action.flag'|trans }}"><i class="fa fa-star"></i></button>
+        {% if role in ['trash', 'junk'] %}
+          <button type="submit" name="action" value="inbox" data-mail-bulk title="{{ (role == 'junk' ? 'action.not_junk' : 'action.restore')|trans }}" aria-label="{{ 'action.inbox'|trans }}"><i class="fa fa-inbox"></i></button>
+        {% else %}
+          <button type="submit" name="action" value="junk" data-mail-bulk title="{{ 'action.junk'|trans }}" aria-label="{{ 'action.junk'|trans }}"><i class="fa fa-ban"></i></button>
+        {% endif %}
+        <select name="target" class="form-select form-select-sm" aria-label="{{ 'action.target'|trans }}">
+          <option value="">{{ 'action.move_to'|trans }}</option>
+          {% for item in folders|filter(f => f.path != folder) %}<option value="{{ item.path }}">{{ item.role ? ('folder.' ~ item.role)|trans : item.label }}</option>{% endfor %}
+        </select>
+        <button type="submit" name="action" value="move" data-mail-bulk title="{{ 'action.move'|trans }}" aria-label="{{ 'action.move'|trans }}"><i class="fa fa-arrow-right"></i></button>
+      </div>
+    {% endif %}
+
+    <div class="mail-list">
+      {% for row in list.rows %}
+        {% set subject = row.subject ?: 'no_subject'|trans %}
+        <div class="mail-row{{ row.seen ? '' : ' is-unread' }}{{ message and message.uid == row.uid ? ' is-active' : '' }}">
+          <input type="checkbox" class="mail-check" name="uids[]" value="{{ row.uid }}" aria-label="{{ 'select'|trans({'{subject}': subject}) }}">
+          <a class="mail-row__link" href="{{ path('admin_mail_show', here|merge({uid: row.uid})) }}">
+            <span class="mail-avatar" style="--hue: {{ row.hue }}" aria-hidden="true">{{ row.initial }}</span>
+            <span class="mail-row__who">{{ row.toRecipient ? 'to_recipient'|trans({'{who}': row.who}) : (row.who ?: 'unknown_sender'|trans) }}</span>
+            <span class="mail-row__date">
+              {% if row.date %}
+                {% set day = row.date|date('Y-m-d', timezone) %}
+                {% if day == 'now'|date('Y-m-d', timezone) %}{{ row.date|date('H:i', timezone) }}
+                {% elseif day|slice(0, 4) == 'now'|date('Y', timezone) %}{{ row.date|date('d.m', timezone) }}
+                {% else %}{{ row.date|date('d.m.Y', timezone) }}{% endif %}
+              {% endif %}
+            </span>
+            <span class="mail-row__subject">
+              {% if row.flagged %}<i class="fa fa-star mail-star me-1" title="{{ 'flagged'|trans }}"></i>{% endif %}
+              {% if row.answered %}<i class="fa fa-reply me-1" title="{{ 'answered'|trans }}"></i>{% endif %}
+              {{ subject }}
+            </span>
+          </a>
+        </div>
+      {% else %}
+        <p class="mail-empty">{{ (q ? 'empty.search' : 'empty.folder')|trans }}</p>
+      {% endfor %}
+    </div>
+  </form>
+
+  {% if role in ['trash', 'junk'] and list.total and not q %}
+    <form class="mail-emptying" method="post" action="{{ path('admin_mail_action', {folder: folder}) }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
+      <button class="btn btn-link" type="submit" name="action" value="empty">{{ ('action.empty_' ~ role)|trans }}</button>
+    </form>
+  {% endif %}
+
+  {% if list.pages > 1 %}
+    <div class="mail-pager">
+      {% if list.page > 1 %}
+        <a href="{{ path('admin_mail_index', here|merge({page: list.page - 1})) }}">‹ {{ 'pager.newer'|trans }}</a>
+      {% else %}<span></span>{% endif %}
+      <span>{{ list.page }} / {{ list.pages }}</span>
+      {% if list.page < list.pages %}
+        <a href="{{ path('admin_mail_index', here|merge({page: list.page + 1})) }}">{{ 'pager.older'|trans }} ›</a>
+      {% else %}<span></span>{% endif %}
+    </div>
+  {% endif %}
+{% endif %}
