@@ -20,6 +20,14 @@ body.mail-page .content-wrapper { max-inline-size: none; }
 .mail-frame.is-loading .mail-reader, .mail-frame.is-loading .mail-list { opacity: .6; transition: opacity .2s .15s; }
 .mail-client { display: grid; grid-template-columns: 12.5rem minmax(19rem, 26rem) minmax(0, 1fr); height: calc(100vh - 11rem); min-height: 30rem; background: var(--mailbox-background); border: 1px solid var(--mailbox-border); border-radius: 10px; overflow: hidden; }
 
+/* Buttons keep one shape in every EasyAdmin 5: some versions drop the padding of small buttons without its own label markup. */
+body.mail-page .btn { gap: .25rem; justify-content: center; min-height: 2rem; padding: .3rem .75rem; white-space: nowrap; }
+body.mail-page .btn-sm { min-height: 1.85rem; padding: .2rem .65rem; }
+body.mail-page .btn > i { font-size: 1em; line-height: 1; }
+body.mail-page .btn:not(:has(> :not(i))):is([aria-label]) { flex: none; min-width: 2.35rem; padding-inline: .5rem; }
+body.mail-page .mail-new { gap: .55rem; padding: .6rem .8rem; }
+body.mail-page .mail-send .btn { padding-inline: 1.1rem; }
+
 /* Folders */
 .mail-side { display: flex; flex-direction: column; gap: 2px; padding: .75rem .5rem; background: var(--mailbox-surface); border-right: 1px solid var(--mailbox-border); overflow-y: auto; }
 .mail-new { display: flex; align-items: center; justify-content: center; gap: .55rem; margin: 0 .2rem .6rem; padding: .6rem .8rem; border-radius: 12px; font-weight: 600; }
@@ -235,13 +243,15 @@ body.mail-page .content-wrapper { max-inline-size: none; }
   .mail-client { grid-template-columns: 3.6rem minmax(16rem, 21rem) minmax(0, 1fr); }
   .mail-folder span, .mail-folder b, .mail-folder em, .mail-account, .mail-new span { display: none; }
   .mail-folder, .mail-new { justify-content: center; }
-  .mail-new { margin-inline: 0; padding-inline: 0; }
+  .mail-new { margin-inline: 0; }
+  body.mail-page .mail-new { padding-inline: 0; }
 }
 @media (max-width: 800px) {
   .mail-client { display: block; height: auto; min-height: 0; }
   .mail-side { flex-direction: row; justify-content: safe center; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--mailbox-border); }
   .mail-folder span, .mail-new span { display: inline; }
   .mail-new { margin: 0 .3rem 0 0; flex: none; }
+  body.mail-page .mail-new { padding-inline: .8rem; }
   .mail-side__foot { display: flex; margin: 0; padding: 0; border: 0; }
   .mail-pane { border-right: 0; }
   .mail-reader { display: none; }

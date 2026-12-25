@@ -59,7 +59,8 @@ Then:
   and `mail_templates`;
 - the archive folder is found by its special-use flag or its name (`Archive`, `Archiwum`); without one,
   the first archiving creates `Archive` under the inbox;
-- publish the styles and script: `php bin/console assets:install`;
+- publish the styles and script: `php bin/console assets:install` (after every update of the package too; their
+  addresses change with their contents, so a long browser cache is safe);
 - to match the panel's colours, set the `--mailbox-*` variables of `public/mail.css` on `body.mail-page` in a stylesheet of the panel.
 
 Mail goes out through the application's mailer transport, so the transport must be allowed to send as

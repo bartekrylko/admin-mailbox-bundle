@@ -2,7 +2,7 @@
 {% trans_default_domain 'admin_mailbox' %}
 
 {% block body_class %}{{ parent() }} mail-page{% endblock %}
-{% block head_stylesheets %}{{ parent() }}<link rel="stylesheet" href="{{ asset('bundles/adminmailbox/mail.css') }}">{% endblock %}
+{% block head_stylesheets %}{{ parent() }}<link rel="stylesheet" href="{{ mailbox_asset('mail.css') }}">{% endblock %}
 {% block content_title %}{{ 'templates.title'|trans }}{% endblock %}
 
 {% block page_actions %}
@@ -64,7 +64,7 @@
     </section>
   </div>
 
-  <script src="{{ asset('bundles/adminmailbox/vendor/dompurify/purify.min.js') }}" defer></script>
-  <script src="{{ asset('bundles/adminmailbox/vendor/squire/squire.js') }}" defer></script>
-  <script src="{{ asset('bundles/adminmailbox/mail.js') }}" defer></script>
+  <script src="{{ mailbox_asset('vendor/dompurify/purify.min.js') }}" defer></script>
+  <script src="{{ mailbox_asset('vendor/squire/squire.js') }}" defer></script>
+  <script src="{{ mailbox_asset('mail.js') }}" defer></script>
 {% endblock %}

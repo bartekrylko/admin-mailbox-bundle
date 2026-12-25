@@ -8,6 +8,7 @@ use Bartekrylko\AdminMailboxBundle\Mailbox\AdminMailbox;
 use Bartekrylko\AdminMailboxBundle\Mailbox\MailTemplates;
 use Bartekrylko\AdminMailboxBundle\Mailbox\RemoteImages;
 use Bartekrylko\AdminMailboxBundle\Mailbox\TrustedSenders;
+use Bartekrylko\AdminMailboxBundle\Twig\MailboxAssets;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
@@ -25,6 +26,7 @@ return static function (ContainerConfigurator $container): void {
     $services->set(RemoteImages::class)->arg('$http', service('http_client'));
     $services->set(TrustedSenders::class);
     $services->set(MailTemplates::class);
+    $services->set(MailboxAssets::class)->arg('$packages', service('assets.packages'));
 
     $services->set(MailboxController::class)
         ->arg('$role', param('admin_mailbox.role'))
