@@ -59,14 +59,14 @@ final class MailboxController extends AbstractController
 
     /**
      * The conversation of a message. "open" opens one more of its messages, "images" loads the
-     * outside pictures of one (both "folder:uid").
+     * outside pictures of one, "draft" goes on with a saved reply (all "folder:uid").
      */
     #[AdminRoute(path: '/{uid}', name: 'show', options: ['methods' => ['GET'], 'requirements' => ['uid' => '\d+']])]
     public function show(int $uid, Request $request): Response
     {
         $this->denyAccessUnlessGranted($this->role);
 
-        return $this->reader($this->where($request), $uid, $request->query->getString('open'), $request->query->getString('images'));
+        return $this->reader($this->where($request), $uid, $request->query->getString('open'), $request->query->getString('images'), $request->query->getString('draft'));
     }
 
     /**
@@ -322,11 +322,11 @@ final class MailboxController extends AbstractController
             return $response;
         }
 
-        // Without script the window opens over the list and the conversation being answered.
+        // Without script an answer is written on the page, under the conversation it belongs to.
         $behind = null;
-        if (null !== $source && \in_array($mode, ['reply', 'replyall', 'forward'], true)) {
+        if (null !== $source && ('draft' !== $mode || $thread > 0)) {
             try {
-                $behind = $this->thread($in, $uid, '', '');
+                $behind = $thread > 0 ? $this->thread($where['folder'], $thread, '', '') : $this->thread($in, $uid, '', '');
                 $behind = null === $behind ? null : ['readonly' => true] + $behind;
             } catch (\Throwable) {
                 $behind = null;
@@ -569,10 +569,13 @@ final class MailboxController extends AbstractController
     /**
      * @param array{folder:string,page:int,q:string} $where
      */
-    private function reader(array $where, int $uid, string $open, string $images): Response
+    private function reader(array $where, int $uid, string $open, string $images, string $draft): Response
     {
         try {
             $thread = $this->thread($where['folder'], $uid, $open, $images);
+            if (null !== $thread && 'drafts' === $this->mailbox->role($where['folder'])) {
+                return $this->draft($where, $uid, $thread);
+            }
         } catch (\Throwable $e) {
             $this->addFlash('danger', $this->failure($e));
 
@@ -585,7 +588,27 @@ final class MailboxController extends AbstractController
             return $this->redirectToRoute('admin_mail_index', $this->query($where));
         }
 
-        return $this->client($where, $thread + ['anchor' => $uid]);
+        return $this->client($where, $thread + ['draft' => $draft]);
+    }
+
+    /**
+     * A saved answer opens in its conversation; a new mail, or an answer to a mail that is gone, on its own.
+     *
+     * @param array{folder:string,page:int,q:string} $where
+     * @param array<string,mixed>                    $thread
+     */
+    private function draft(array $where, int $uid, array $thread): Response
+    {
+        $home = null;
+        foreach ($thread['messages'] as $message) {
+            if ('drafts' !== $message['role'] && ('inbox' === $message['role'] || 'inbox' !== ($home['role'] ?? ''))) {
+                $home = $message;
+            }
+        }
+
+        return null === $home
+            ? $this->redirectToRoute('admin_mail_compose', ['mode' => 'draft', 'in' => $where['folder'], 'uid' => $uid] + $this->query($where))
+            : $this->redirectToRoute('admin_mail_show', ['folder' => $home['folder'], 'uid' => $home['uid'], 'draft' => $where['folder'].':'.$uid]);
     }
 
     /**
@@ -606,7 +629,7 @@ final class MailboxController extends AbstractController
             }
         }
 
-        return $thread + ['anchor' => $uid];
+        return $thread + ['anchor' => $uid, 'key' => $folder.':'.$uid];
     }
 
     /**

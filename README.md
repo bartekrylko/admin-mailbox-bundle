@@ -7,10 +7,13 @@ whose outside pictures are shown without asking.
 - **Conversations.** Mail is grouped by Message-ID, In-Reply-To and References (never by subject alone),
   across folders: a thread shows the customer's mail together with the replies from Sent. Older messages
   are folded; the newest and the unread ones are open, and the quoted history hides behind "•••".
-- **Writing window** in the lower right corner, as in webmail: it stays open while you move around the
-  mailbox, can be minimised, enlarged or resized with the mouse, and remembers its size. Drafts are saved
-  as you type; closing keeps the draft, the bin icon drops it; a reply goes on in the conversation's draft.
-  Sending waits five seconds and can be undone. "Send and archive" clears the conversation from the inbox.
+- **Answers on the page**, under the message being answered, as in webmail: reply, reply all and forward open
+  in the conversation with the quoted mail behind "•••", and can be moved to a window. A saved answer goes on
+  in its conversation, also when opened from Drafts.
+- **Writing window** in the lower right corner for new mail: it stays open while you move around the mailbox,
+  can be minimised, enlarged or resized with the mouse, and remembers its size.
+- **Drafts and undo.** Drafts are saved as you type; closing keeps the draft, the bin icon drops it. Sending
+  waits five seconds and can be undone. "Send and archive" clears the conversation from the inbox.
 - **Formatting editor** (bold, italics, lists, quotes, links); mail goes out as simple HTML that Outlook
   shows as written, with a plain text part.
 - **Reply templates and a signature**, shared by everyone who works on the mailbox.

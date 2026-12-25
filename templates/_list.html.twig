@@ -47,7 +47,7 @@
         {% set open = thread and (thread.anchor in row.uids) %}
         <div class="mail-row{{ row.unseen ? ' is-unread' : '' }}{{ open ? ' is-active' : '' }}" data-mail-row>
           <input type="checkbox" class="mail-check" name="uids[]" value="{{ row.uids|join(',') }}" aria-label="{{ 'select'|trans({'{subject}': subject}) }}">
-          {% if role == 'drafts' %}
+          {% if role == 'drafts' and not row.refs %}
             <a class="mail-row__link" href="{{ path('admin_mail_compose', here|merge({mode: 'draft', in: folder, uid: row.uid})) }}" data-mail-compose>
           {% else %}
             <a class="mail-row__link" href="{{ path('admin_mail_show', here|merge({uid: row.uid})) }}"{{ open ? ' aria-current="true"' : '' }}>

@@ -42,7 +42,7 @@
       {% set draft = message.role == 'drafts' %}
       <a class="mail-msg is-collapsed{{ message.seen ? '' : ' is-unread' }}" id="msg-{{ message.key|replace({':': '-', '/': '-', '.': '-', ' ': '-'}) }}"
          href="{{ draft ? path('admin_mail_compose', here|merge({mode: 'draft', in: message.folder, uid: message.uid, thread: thread.anchor})) : path('admin_mail_show', here|merge({uid: thread.anchor, open: message.key})) ~ '#msg-' ~ message.key|replace({':': '-', '/': '-', '.': '-', ' ': '-'}) }}"
-         {{ draft ? 'data-mail-compose data-mail-draft' : 'data-mail-expand' }}>
+         {% if draft %}data-mail-compose data-mail-draft="{{ message.uid }}"{{ message.key == thread.draft|default('') ? ' data-mail-open' }}{% else %}data-mail-expand{% endif %}>
         <span class="mail-avatar" style="--hue: {{ message.hue }}" aria-hidden="true">{{ message.initial }}</span>
         <strong>{{ message.own ? 'me'|trans : (message.fromName ?: (message.fromEmail ?: 'unknown_sender'|trans)) }}</strong>
         {% if draft %}<span class="mail-draft-label">{{ 'draft_label'|trans }}</span>{% endif %}

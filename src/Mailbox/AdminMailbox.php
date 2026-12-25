@@ -214,7 +214,8 @@ final class AdminMailbox
             $messages[$i]['expanded'] = 'drafts' !== $role && ($i === $last || $key === $folder.':'.$uid || \in_array($key, $open, true));
         }
 
-        if ($this->markReadOnOpen) {
+        // From a draft the conversation is only looked up; it is read once it is shown.
+        if ($this->markReadOnOpen && 'drafts' !== $this->role($folder)) {
             foreach ($unread as $path => $uids) {
                 $this->store($path, $uids, '\\Seen', '+');
             }

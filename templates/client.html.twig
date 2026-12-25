@@ -45,7 +45,7 @@
           {% include '@AdminMailbox/_list.html.twig' %}
         </section>
 
-        <section class="mail-reader" aria-label="{{ 'message'|trans }}">
+        <section class="mail-reader" aria-label="{{ 'message'|trans }}"{% if thread %} data-mail-thread="{{ thread.key }}"{% endif %}>
           {% if confirm %}
             <form class="mail-confirm" method="post" action="{{ path('admin_mail_action', here) }}">
               <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
@@ -58,6 +58,7 @@
             </form>
           {% elseif thread %}
             {% include '@AdminMailbox/_thread.html.twig' %}
+            {% if compose %}{% include '@AdminMailbox/_composer.html.twig' with {inline: true} %}{% endif %}
           {% else %}
             <div class="mail-placeholder">
               <i class="fa fa-envelope-open"></i>
@@ -71,7 +72,7 @@
   </div>
 
   <div class="mail-composer-slot" data-mail-composer-slot>
-    {% if compose %}{% include '@AdminMailbox/_composer.html.twig' %}{% endif %}
+    {% if compose and not thread %}{% include '@AdminMailbox/_composer.html.twig' %}{% endif %}
   </div>
   <div class="mail-toast" role="status" aria-live="polite" data-mail-toast hidden></div>
 
@@ -86,10 +87,10 @@
   </dialog>
 
   <script type="application/json" id="mail-i18n">{{ {
-    sending: 'js.sending'|trans, undo: 'js.undo'|trans, saving: 'js.saving'|trans,
+    sending: 'js.sending'|trans, sent: 'flash.sent'|trans, undo: 'js.undo'|trans, saving: 'js.saving'|trans,
     saved: 'js.saved'|trans, save_failed: 'js.save_failed'|trans, discarded: 'js.discarded'|trans,
     kept: 'js.kept'|trans, template_saved: 'js.template_saved'|trans, failed: 'error.connection'|trans,
-    remove_file: 'js.remove_file'|trans
+    remove_file: 'js.remove_file'|trans, quote: 'quote.show'|trans
   }|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
   <script src="{{ asset('bundles/adminmailbox/vendor/dompurify/purify.min.js') }}" defer></script>
   <script src="{{ asset('bundles/adminmailbox/vendor/squire/squire.js') }}" defer></script>

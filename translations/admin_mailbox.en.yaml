@@ -201,6 +201,7 @@ composer:
     resize: Drag to resize
     minimize: Minimise
     maximize: Full screen
+    pop_out: Open in a separate window
     close: Save draft and close
     drop: Drop files to attach them
 

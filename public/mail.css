@@ -79,13 +79,15 @@ body.mail-page .content-wrapper { max-inline-size: none; }
 .mail-pager { display: flex; justify-content: space-between; padding: .5rem .8rem; border-top: 1px solid var(--mailbox-border); font-size: .85rem; }
 
 /* Conversation */
-.mail-reader { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 1.1rem 1.5rem 1.5rem; overflow-y: auto; }
+.mail-reader { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 1.1rem 1.5rem 1.5rem; overflow-y: auto; scroll-padding-bottom: 4.5rem; }
 .mail-head h2 { font-size: 1.3rem; margin: 0 0 .9rem; overflow-wrap: anywhere; }
 .mail-head h2 .mail-count { font-size: .8rem; }
 .mail-back { display: none; margin-bottom: .75rem; }
 .mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0 0 .9rem; }
 .mail-actions__move { display: inline-flex; gap: .25rem; margin-left: auto; }
 .mail-actions__move select { width: auto; max-width: 11rem; }
+/* The reader scrolls; its parts keep their full height, or long conversations would be cut off. */
+.mail-reader > * { flex-shrink: 0; }
 .mail-thread { display: flex; flex-direction: column; border: 1px solid var(--mailbox-border); border-radius: 10px; overflow: hidden; }
 .mail-msg { display: block; border-top: 1px solid var(--mailbox-line); }
 .mail-msg:first-child { border-top: 0; }
@@ -211,6 +213,24 @@ body.mail-page .content-wrapper { max-inline-size: none; }
 .mail-templates-page .mail-compose .form-label { margin: .7rem 0 .2rem; }
 .mail-compose__buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 
+/* An answer on the page, under its conversation: it grows with the text, the buttons stay in sight. */
+.mail-composer.is-inline { position: relative; right: auto; bottom: auto; z-index: auto; flex: none; width: auto; height: auto; margin-top: 1rem; border: 1px solid var(--mailbox-border); border-radius: 10px; box-shadow: none; }
+.mail-composer.is-inline:focus-within { border-color: var(--mailbox-accent); }
+.mail-thread .mail-composer.is-inline { margin: 0 1rem 1rem; }
+.mail-composer.is-inline .mail-composer__bar { background: none; border-bottom: 0; padding-bottom: 0; }
+.mail-composer.is-inline .mail-composer__body { overflow: visible; }
+.mail-composer.is-inline .mail-composer__resize, .mail-composer.is-inline [data-mail-win="min"], .mail-composer.is-inline [data-mail-win="max"], .mail-composer:not(.is-live.is-inline) [data-mail-win="pop"] { display: none; }
+.mail-composer.is-live.is-inline .mail-field--subject { display: none; }
+.mail-composer.is-inline .mail-editor { flex: none; }
+.mail-composer.is-inline .mail-editor__area { flex: none; min-height: 8rem; resize: vertical; }
+.mail-composer.is-inline .mail-composer__foot { position: sticky; bottom: 0; z-index: 2; background: var(--mailbox-background); border-radius: 0 0 10px 10px; }
+.mail-reader:has(.mail-composer.is-inline:not([hidden])) .mail-replybar { display: none; }
+.mail-composer__quote { align-self: flex-start; margin: .2rem 0 .4rem; padding: 0 .5rem; border: 0; border-radius: 999px; background: var(--mailbox-hover); color: var(--mailbox-text-soft); font-size: .7rem; line-height: 1.1rem; }
+.mail-composer__quote:hover { background: var(--mailbox-selected); color: var(--mailbox-text); }
+.mail-editor__area.is-trimmed > blockquote:last-child, .mail-editor__area.is-trimmed > :has(+ blockquote:last-child),
+.mail-editor__area.is-trimmed > div:only-child > blockquote:last-child, .mail-editor__area.is-trimmed > div:only-child > :has(+ blockquote:last-child) { display: none; }
+.mail-msg[hidden] { display: none; }
+
 @media (max-width: 1200px) {
   .mail-client { grid-template-columns: 3.6rem minmax(16rem, 21rem) minmax(0, 1fr); }
   .mail-folder span, .mail-folder b, .mail-folder em, .mail-account, .mail-new span { display: none; }
@@ -231,7 +251,7 @@ body.mail-page .content-wrapper { max-inline-size: none; }
   .mail-sender { flex-wrap: wrap; }
 
   .mail-actions__move { margin-left: 0; }
-  .mail-composer, .mail-composer.is-max { inset: 0; width: auto !important; height: auto !important; border-radius: 0; transform: none; box-shadow: none; }
+  .mail-composer:not(.is-inline), .mail-composer.is-max { inset: 0; width: auto !important; height: auto !important; border-radius: 0; transform: none; box-shadow: none; }
   .mail-composer.is-min { inset: auto 0 0 0; }
   .mail-composer__resize { display: none; }
   .mail-help dl { grid-template-columns: 1fr; }

@@ -201,6 +201,7 @@ composer:
     resize: Przeciągnij, żeby zmienić rozmiar
     minimize: Zwiń
     maximize: Powiększ
+    pop_out: Otwórz w osobnym oknie
     close: Zapisz szkic i zamknij
     drop: Upuść pliki, żeby je dołączyć
 

@@ -1,9 +1,13 @@
 {% trans_default_domain 'admin_mailbox' %}
 {% set form = compose.form %}
 {% set target = here|merge({mode: compose.mode, uid: compose.uid, in: compose.in} + (compose.thread ? {thread: compose.thread} : {})) %}
-{# A window in the lower right corner, as in webmail: it stays open while the mail is read, and can be made small or large. #}
-<section class="mail-composer" role="dialog" aria-labelledby="mail-composer-title" data-mail-composer
+{% set inline = inline|default(false) %}
+{% set answers = compose.thread or compose.mode in ['reply', 'replyall', 'forward'] %}
+{# As in webmail: an answer is written on the page, under its conversation; a new mail in a window in the
+   lower right corner, which stays open while the mail is read and can be made small or large. #}
+<section class="mail-composer{{ inline ? ' is-inline' }}" role="{{ inline ? 'region' : 'dialog' }}" aria-labelledby="mail-composer-title" data-mail-composer
          data-mode="{{ compose.mode }}"
+         data-page-url="{{ answers ? path('admin_mail_show', here|merge(compose.thread ? {uid: compose.thread} : {uid: compose.uid, folder: compose.in})) : path('admin_mail_index', here) }}"
          data-contacts-url="{{ path('admin_mail_contacts') }}"
          data-action-url="{{ path('admin_mail_action') }}"
          data-action-token="{{ csrf_token('mail_action') }}"
@@ -14,6 +18,7 @@
   <header class="mail-composer__bar" data-mail-bar>
     <h2 id="mail-composer-title" data-mail-title data-empty="{{ ('compose.' ~ compose.mode)|trans }}">{{ form.subject ?: ('compose.' ~ compose.mode)|trans }}</h2>
     <span class="mail-composer__status" data-mail-status aria-live="polite"></span>
+    <button type="button" data-mail-win="pop" title="{{ 'composer.pop_out'|trans }}" aria-label="{{ 'composer.pop_out'|trans }}"><i class="fa fa-up-right-from-square"></i></button>
     <button type="button" data-mail-win="min" title="{{ 'composer.minimize'|trans }}" aria-label="{{ 'composer.minimize'|trans }}" aria-expanded="true"><i class="fa fa-window-minimize"></i></button>
     <button type="button" data-mail-win="max" title="{{ 'composer.maximize'|trans }}" aria-label="{{ 'composer.maximize'|trans }}" aria-pressed="false"><i class="fa fa-up-right-and-down-left-from-center"></i></button>
     <a href="{{ path('admin_mail_index', here) }}" data-mail-win="close" title="{{ 'composer.close'|trans }}" aria-label="{{ 'composer.close'|trans }}"><i class="fa fa-xmark"></i></a>
@@ -40,7 +45,7 @@
         <input id="mail-bcc" type="text" name="bcc" value="{{ form.bcc }}" autocomplete="off" title="{{ 'compose.bcc'|trans }}" data-mail-address role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mail-suggest">
       </div>
       <ul class="mail-suggest" id="mail-suggest" role="listbox" aria-label="{{ 'compose.suggestions'|trans }}" data-mail-suggest hidden></ul>
-      <div class="mail-field">
+      <div class="mail-field mail-field--subject">
         <label for="mail-subject">{{ 'compose.subject'|trans }}</label>
         <input id="mail-subject" type="text" name="subject" value="{{ form.subject }}" maxlength="500" data-mail-subject>
       </div>

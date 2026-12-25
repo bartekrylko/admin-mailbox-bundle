@@ -1,11 +1,14 @@
 // Admin mail screen. Everything works without this script too; with it the mail behaves like webmail:
-// moving around keeps the window for writing open, drafts save themselves, sending can be taken back.
+// answers are written under the conversation, new mail in a window that stays open while moving around,
+// drafts save themselves, sending can be taken back.
 (() => {
   const html = document.documentElement;
   html.classList.add('mail-js');
   const i18n = JSON.parse(document.getElementById('mail-i18n')?.textContent || '{}');
   const UNDO_SECONDS = 5;
   const AUTOSAVE_MS = 2500;
+  // The line above a quote exactly as "compose.wrote_on" writes it; own text joined to it must stay visible.
+  const INTRO = /^(On )?\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}, .+:$/;
 
   const frame = () => document.querySelector('[data-mail-frame]');
   const slot = document.querySelector('[data-mail-composer-slot]');
@@ -47,26 +50,67 @@
     return address.origin === location.origin && base() !== '' && address.pathname.startsWith(base());
   };
 
+  const threadKey = (root = frame()) => root?.querySelector('[data-mail-thread]')?.dataset.mailThread ?? '';
+
+  // Puts a fresh copy of the mailbox in place. An answer being written stays under its conversation;
+  // when another page opens, it is kept as a draft.
+  const swap = (next) => {
+    const current = frame();
+    const same = threadKey(next) !== '' && threadKey(next) === threadKey(current);
+    const answers = [...composers].filter((one) => one.inline);
+    // Moving a field in the page drops the focus and the caret, also in the middle of a word.
+    const field = answers.some((one) => one.win.contains(document.activeElement)) ? document.activeElement : null;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = getSelection();
+    const reader = same ? current.querySelector('.mail-reader') : null;
+    const scroll = reader?.scrollTop ?? 0;
+    // Frames load later; with their last height the page does not jump.
+    reader?.querySelectorAll('article iframe[data-mail-body]').forEach((iframe) => {
+      const twin = next.querySelector(`#${CSS.escape(iframe.closest('article').id)} iframe[data-mail-body]`);
+      if (twin) {
+        twin.style.height = iframe.style.height;
+      }
+    });
+    answers.forEach((one) => one.win.remove());
+    current.replaceWith(next);
+    setupFrame(next);
+    answers.forEach((one) => (same ? one.place() : one.leave()));
+    markDrafts();
+    if (reader) {
+      next.querySelector('.mail-reader').scrollTop = scroll;
+      field?.focus({ preventScroll: true });
+      if (field?.isContentEditable && field.contains(anchorNode)) {
+        getSelection().setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+      }
+    }
+  };
+
   let loading = null;
   const navigate = async (url, init = {}, push = true) => {
     loading?.abort();
-    loading = new AbortController();
+    const mine = new AbortController();
+    loading = mine;
     const current = frame();
     const listKey = current?.dataset.mailList;
     const scroll = current?.querySelector('[data-mail-scroll]')?.scrollTop ?? 0;
     current?.classList.add('is-loading');
     try {
-      const response = await fetch(url, { ...init, signal: loading.signal, headers: { 'X-Requested-With': 'fetch', ...(init.headers || {}) } });
+      const response = await fetch(url, { ...init, signal: mine.signal, headers: { 'X-Requested-With': 'fetch', ...(init.headers || {}) } });
       const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
       const next = doc.querySelector('[data-mail-frame]');
       if (!next || !response.url.startsWith(location.origin)) {
         location.href = response.url;
         return null;
       }
-      current.replaceWith(next);
+      // A page made for writing (a draft without its conversation): the mailbox behind it, then the window.
+      const served = doc.querySelector('[data-mail-composer]');
+      const address = served ? new URL(served.dataset.pageUrl, location.href).href : response.url;
+      if (next.contains(served)) {
+        served.remove();
+      }
+      swap(next);
       document.title = doc.title;
-      if (push && response.url !== location.href) {
-        history.pushState({ mail: true }, '', response.url);
+      if (push && address !== location.href) {
+        history.pushState({ mail: true }, '', address);
       }
       // Opening a conversation keeps the list where it was.
       if (next.dataset.mailList === listKey) {
@@ -79,7 +123,11 @@
       if (anchor) {
         document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
       }
-      setupFrame(next);
+      if (served) {
+        openComposer(response.url);
+      } else {
+        openDraft();
+      }
       return doc;
     } catch (error) {
       if (error.name !== 'AbortError') {
@@ -87,7 +135,10 @@
       }
       return null;
     } finally {
-      frame()?.classList.remove('is-loading');
+      if (loading === mine) {
+        loading = null;
+        frame()?.classList.remove('is-loading');
+      }
     }
   };
 
@@ -99,7 +150,7 @@
     }
     if (link.hasAttribute('data-mail-compose')) {
       event.preventDefault();
-      openComposer(link.href);
+      openComposer(link.href, Boolean(link.closest('[data-mail-thread]')), link.closest('article')?.id);
     } else if (link.hasAttribute('data-mail-expand')) {
       event.preventDefault();
       expand(link);
@@ -246,7 +297,7 @@
   const press = (key) => {
     const scope = frame()?.querySelector('.mail-reader .mail-head') ?? null;
     const button = [...document.querySelectorAll(`[data-mail-key="${CSS.escape(key)}"]`)]
-      .find((element) => visible(element) && (!scope || scope.contains(element) || !element.closest('.mail-pane')));
+      .find((element) => (visible(element) || 'raf'.includes(key)) && (!scope || scope.contains(element) || !element.closest('.mail-pane')));
     button?.click();
     return Boolean(button);
   };
@@ -441,44 +492,97 @@
   // Forms with an editor outside the window for writing (ready answers, signature).
   document.querySelectorAll('[data-mail-editor-form]').forEach((form) => startEditor(form));
 
-  // ---------- the window for writing ----------
+  // ---------- writing: under the conversation, or in a window ----------
 
-  let composer = null;
+  const composers = new Set();
+  const composerIn = (inline) => [...composers].find((one) => one.inline === inline && !one.sending) ?? null;
 
-  const openComposer = async (url) => {
-    // A reply in a conversation that already has our draft goes on in that draft, as webmail does.
-    const mode = new URL(url, location.href).searchParams.get('mode');
-    if (mode === 'reply' || mode === 'replyall') {
-      url = [...document.querySelectorAll('.mail-thread [data-mail-draft]')].pop()?.href ?? url;
+  // The row of a draft gives way to the place where the draft is written.
+  const markDrafts = () => frame()?.querySelectorAll('[data-mail-draft]').forEach((row) => {
+    row.hidden = [...composers].some((one) => one.drafts.has(row.dataset.mailDraft));
+  });
+
+  const fetchComposer = async (url) => {
+    const response = await fetch(url, { headers: { 'X-Mail-Part': 'composer' } });
+    if (!response.headers.get('X-Mail-Composer')) {
+      // The message is gone or the mailbox failed: the page says why.
+      navigate(response.url === url ? new URL(base(), location.href).href : response.url);
+      return null;
     }
-    const wanted = new URL(url, location.href).searchParams;
-    if (composer && wanted.get('mode') === 'draft' && composer.draft?.uid === wanted.get('uid')) {
-      composer.restore();
-      composer.focus();
+    const holder = document.createElement('div');
+    holder.innerHTML = await response.text();
+    return holder.querySelector('[data-mail-composer]');
+  };
+
+  let opening = false;
+  const openComposer = async (url, inline = false, after = '') => {
+    if (opening) {
       return;
     }
-    if (composer) {
-      await composer.close({ quiet: false });
-    }
+    opening = true;
     try {
-      const response = await fetch(url, { headers: { 'X-Mail-Part': 'composer' } });
-      if (!response.headers.get('X-Mail-Composer')) {
-        // The message is gone or the mailbox failed: the page says why.
-        navigate(response.url === url ? new URL(base(), location.href).href : response.url);
+      const key = inline ? threadKey() : '';
+      const wanted = new URL(url, location.href).searchParams;
+      const mode = wanted.get('mode') ?? 'new';
+      const answer = mode === 'reply' || mode === 'replyall';
+      const open = [...composers].find((one) => !one.sending && (mode === 'draft'
+        ? one.drafts.has(wanted.get('uid'))
+        : answer && inline && one.key === key && one.mode !== 'forward' && (one.written || one.url === url)));
+      if (open) {
+        // An answer already begun goes on; "Reply all" pressed on it changes only who gets it.
+        if (answer && open.mode !== mode && !(mode === 'reply' && open.mode === 'draft')) {
+          open.address(await fetchComposer(url), mode);
+        }
+        open.restore();
+        open.focus();
         return;
       }
-      slot.innerHTML = await response.text();
-      composer = setupComposer(slot.querySelector('[data-mail-composer]'));
-      composer?.focus();
+      const row = answer && inline ? [...frame().querySelectorAll('[data-mail-draft]')].pop() : null;
+      const other = composerIn(inline);
+      if (other && !await other.close()) {
+        return;
+      }
+      const win = await fetchComposer(row?.href ?? url);
+      if (!win || (inline && threadKey() !== key)) {
+        return;
+      }
+      const composer = setupComposer(win, { inline, key, url, after });
+      if (row && mode === 'replyall') {
+        composer.address(await fetchComposer(url), mode);
+      }
+      composer.focus();
     } catch {
       toast(i18n.failed);
+    } finally {
+      opening = false;
     }
   };
 
-  const setupComposer = (win) => {
-    if (!win) {
-      return null;
+  // A reply chosen in "Drafts" opens in its conversation, ready to go on.
+  const openDraft = () => {
+    const row = frame()?.querySelector('[data-mail-draft][data-mail-open]');
+    if (row) {
+      row.removeAttribute('data-mail-open');
+      const address = new URL(location.href);
+      address.searchParams.delete('draft');
+      history.replaceState({ mail: true }, '', address.href);
+      openComposer(row.href, true);
     }
+  };
+
+  // Two mails can be written at once, so every id of a form gets its own number.
+  let count = 0;
+  const isolate = (win) => {
+    count += 1;
+    win.querySelectorAll('[id]').forEach((element) => { element.id = `${element.id}-${count}`; });
+    [win, ...win.querySelectorAll('[for], [aria-controls], [aria-labelledby]')].forEach((element) => {
+      ['for', 'aria-controls', 'aria-labelledby'].filter((name) => element.hasAttribute(name))
+        .forEach((name) => element.setAttribute(name, `${element.getAttribute(name)}-${count}`));
+    });
+  };
+
+  const setupComposer = (win, { inline = false, key = '', url = '', after = '', drafts = [] } = {}) => {
+    isolate(win);
     const form = win.querySelector('[data-mail-compose-form]');
     const status = win.querySelector('[data-mail-status]');
     const title = win.querySelector('[data-mail-title]');
@@ -486,11 +590,38 @@
     const files = win.querySelector('[data-mail-files]');
     const chosen = win.querySelector('[data-mail-chosen]');
     const kept = win.querySelector('[data-mail-kept]');
-    const rich = startEditor(form);
     const state = {
-      dirty: false, saving: null, timer: null, sending: false, closed: false,
+      inline, dirty: false, written: false, saving: null, timer: null, sending: false, closed: false, closing: false,
+      mode: win.dataset.mode, drafts: new Set(drafts),
       draft: win.dataset.draftUid ? { uid: win.dataset.draftUid, folder: win.dataset.draftFolder } : null,
     };
+
+    if (state.draft) {
+      state.drafts.add(state.draft.uid);
+    }
+
+    // On the page the answer stands under the answered message, at the end of the conversation for the last one.
+    const place = () => {
+      if (!state.inline) {
+        slot.append(win);
+        return;
+      }
+      const thread = frame().querySelector('.mail-thread');
+      const messages = [...thread.querySelectorAll('.mail-msg:not([data-mail-draft])')];
+      const answered = messages.find((message) => message.id === after);
+      (answered && answered !== messages.at(-1) ? answered : thread).after(win);
+    };
+    const dress = () => {
+      const size = state.inline ? {} : JSON.parse(localStorage.getItem('mailbox.composer') || '{}');
+      win.classList.toggle('is-inline', state.inline);
+      win.setAttribute('role', state.inline ? 'region' : 'dialog');
+      win.style.width = size.width ? `${size.width}px` : '';
+      win.style.height = size.width ? `${size.height}px` : '';
+      title.textContent = (state.inline ? '' : subject.value.trim()) || title.dataset.empty;
+    };
+    place();
+    dress();
+    const rich = startEditor(form);
 
     win.classList.add('is-live');
     win.querySelector('[data-mail-save-draft]').hidden = true;
@@ -500,11 +631,31 @@
     files.classList.add('visually-hidden');
     win.querySelector('.mail-files-label').hidden = true;
 
-    // Size and place are remembered, as webmail does.
-    const saved = JSON.parse(localStorage.getItem('mailbox.composer') || '{}');
-    if (saved.width) {
-      win.style.width = `${saved.width}px`;
-      win.style.height = `${saved.height}px`;
+    // The quoted mail hides behind "•••". It must come back as soon as an edit touches it, or text would go out unseen.
+    const area = win.querySelector('[data-mail-editor-area]');
+    const quoted = () => {
+      // A saved draft comes back inside one more block.
+      const text = area.children.length === 1 && area.firstElementChild.tagName === 'DIV' ? area.firstElementChild : area;
+      const quote = text.lastElementChild;
+      const intro = quote?.previousElementSibling;
+      return quote?.tagName === 'BLOCKQUOTE' && INTRO.test(intro?.textContent.trim() ?? '') ? `${intro.textContent}\n${quote.textContent}` : '';
+    };
+    if (rich && win.dataset.mode !== 'forward' && quoted() !== '') {
+      const hidden = quoted();
+      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'mail-composer__quote', textContent: '•••', title: i18n.quote });
+      more.setAttribute('aria-label', i18n.quote);
+      const show = () => {
+        area.classList.remove('is-trimmed');
+        more.remove();
+      };
+      more.addEventListener('click', () => { show(); rich.editor.focus(); });
+      rich.editor.addEventListener('input', () => {
+        if (more.isConnected && quoted() !== hidden) {
+          show();
+        }
+      });
+      area.classList.add('is-trimmed');
+      area.after(more);
     }
 
     const setStatus = (text) => { status.textContent = text; };
@@ -521,12 +672,13 @@
         return;
       }
       state.dirty = true;
+      state.written = true;
       clearTimeout(state.timer);
       state.timer = setTimeout(() => save(), AUTOSAVE_MS);
     };
     form.addEventListener('input', changed);
     form.addEventListener('mail:changed', changed);
-    subject?.addEventListener('input', () => { title.textContent = subject.value.trim() || title.dataset.empty; });
+    subject.addEventListener('input', dress);
 
     // Saving as a draft: the window then goes on as that draft, so the next save replaces it.
     const save = () => {
@@ -549,8 +701,8 @@
             return false;
           }
           form.setAttribute('action', result.action);
-          win.dataset.mode = 'draft';
           state.draft = { uid: String(result.uid), folder: result.folder };
+          state.drafts.add(state.draft.uid);
           // Attachments now travel with the draft; the file box starts empty again.
           if (files.files.length > 0 || result.files.length > 0) {
             kept.querySelectorAll('label').forEach((label) => label.remove());
@@ -578,6 +730,10 @@
     };
 
     // Files: chosen or dropped, listed with a way to take one back.
+    const showCopies = () => {
+      win.querySelectorAll('[data-mail-cc]').forEach((field) => field.removeAttribute('data-mail-hidden'));
+      win.querySelector('[data-mail-ccbcc]').hidden = true;
+    };
     const showChosen = () => {
       chosen.replaceChildren(...[...files.files].map((file, index) => {
         const item = document.createElement('li');
@@ -619,10 +775,9 @@
     });
 
     // Cc and Bcc open on request.
-    win.querySelector('[data-mail-ccbcc]')?.addEventListener('click', (event) => {
-      win.querySelectorAll('[data-mail-cc]').forEach((field) => field.removeAttribute('data-mail-hidden'));
-      event.currentTarget.hidden = true;
-      win.querySelector('#mail-cc')?.focus();
+    win.querySelector('[data-mail-ccbcc]').addEventListener('click', () => {
+      showCopies();
+      form.elements.cc.focus();
     });
 
     // Ready answers: inserted at the cursor; the current text can be kept as a new one.
@@ -721,7 +876,7 @@
       options = contacts.filter((c) => fold(`${c.name} ${c.email}`).includes(token)).slice(0, 8);
       chosenIndex = options.length ? 0 : -1;
       suggest.replaceChildren(...options.map((contact, index) => {
-        const item = Object.assign(document.createElement('li'), { role: 'option', id: `mail-suggest-${index}` });
+        const item = Object.assign(document.createElement('li'), { role: 'option', id: `${suggest.id}-${index}` });
         item.setAttribute('aria-selected', String(index === chosenIndex));
         item.append(Object.assign(document.createElement('strong'), { textContent: contact.name || contact.email }));
         if (contact.name) {
@@ -748,7 +903,7 @@
           event.preventDefault();
           chosenIndex = (chosenIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
           suggest.querySelectorAll('li').forEach((li, index) => li.setAttribute('aria-selected', String(index === chosenIndex)));
-          input.setAttribute('aria-activedescendant', `mail-suggest-${chosenIndex}`);
+          input.setAttribute('aria-activedescendant', `${suggest.id}-${chosenIndex}`);
         } else if ((event.key === 'Enter' || event.key === 'Tab') && chosenIndex >= 0) {
           event.preventDefault();
           pick(options[chosenIndex]);
@@ -799,25 +954,54 @@
       handle.addEventListener('pointerup', stop, { once: true });
     });
 
+    // Out of the page into the window, where a mail waiting there is first kept as a draft.
+    const pop = async () => {
+      const other = composerIn(false);
+      if (other && !await other.close()) {
+        return;
+      }
+      state.inline = false;
+      place();
+      dress();
+      markDrafts();
+      focus();
+    };
+    win.querySelector('[data-mail-win="pop"]').addEventListener('click', pop);
+
     // Closing keeps what was written as a draft; the bin throws the draft away.
     const remove = () => {
       state.closed = true;
       clearTimeout(state.timer);
       win.remove();
-      if (composer?.win === win) {
-        composer = null;
-      }
+      composers.delete(api);
+      markDrafts();
     };
-    const close = async ({ quiet = false } = {}) => {
+    // False when the draft could not be saved: then the text stays on the screen.
+    const close = async () => {
+      if (state.sending) {
+        return true;
+      }
       state.closing = true;
-      const hadText = state.dirty || state.draft;
+      win.inert = true;
       const ok = await save();
+      state.closing = false;
+      win.inert = false;
+      if (ok === false) {
+        toast(status.textContent);
+        focus();
+        return false;
+      }
       remove();
-      if (hadText && ok !== false) {
+      if (state.written) {
         refresh();
-        if (!quiet) {
-          toast(i18n.kept);
-        }
+        toast(i18n.kept);
+      }
+      return true;
+    };
+    // The conversation went away. A mail being sent waits aside; one that cannot be saved moves to the window.
+    const leave = async () => {
+      if (!state.sending && !await close()) {
+        await pop();
       }
     };
     const discard = async () => {
@@ -873,64 +1057,111 @@
         }
       }
       if (undone) {
-        state.sending = false;
-        win.hidden = false;
-        rich?.editor.focus();
+        await back();
         return;
       }
       hideToast();
       const data = new FormData(form, submitter);
       try {
         const response = await fetch(target(form), { method: 'POST', body: data, headers: { 'X-Mail-Part': 'composer' } });
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         if (response.headers.get('X-Mail-Composer')) {
-          // Not sent: the window comes back with the reason.
-          const holder = document.createElement('div');
-          holder.innerHTML = await response.text();
-          const fresh = holder.querySelector('[data-mail-composer]');
-          remove();
-          slot.replaceChildren(fresh);
-          composer = setupComposer(fresh);
-          if (state.draft && composer) {
-            composer.adopt(state.draft);
-          }
+          // Not sent: the form comes back with the reason and continues the same draft.
+          const fresh = document.importNode(doc.querySelector('[data-mail-composer]'), true);
+          await back(() => {
+            remove();
+            const again = setupComposer(fresh, { inline: state.inline, key, url, after, drafts: [...state.drafts] });
+            again.adopt(state.draft);
+            return again;
+          });
           return;
         }
         remove();
-        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         const next = doc.querySelector('[data-mail-frame]');
-        if (next && frame()) {
-          frame().replaceWith(next);
+        if (next && key !== '' && threadKey() === key) {
+          swap(next);
           if (response.url !== location.href) {
             history.pushState({ mail: true }, '', response.url);
           }
-          setupFrame(next);
+          showLast();
         } else {
-          location.href = response.url;
+          // The mail was sent from a window or the conversation is no longer open: nothing else changes.
+          toast(next?.querySelector('.alert')?.textContent.trim() || i18n.sent);
+          refresh();
         }
       } catch {
-        state.sending = false;
-        win.hidden = false;
+        await back();
         toast(i18n.failed);
       }
     });
 
-    // A failed send comes back as a fresh window: it continues the same draft.
-    const adopt = (draft) => { state.draft = draft; };
+    // Back from sending: to its conversation when that is still open, otherwise to the window.
+    const back = async (make = () => api) => {
+      if (state.inline && (threadKey() !== key || composerIn(true))) {
+        state.inline = false;
+      }
+      if (!state.inline) {
+        await composerIn(false)?.close();
+      }
+      state.sending = false;
+      win.hidden = false;
+      const one = make();
+      one.place();
+      one.dress();
+      markDrafts();
+      one.focus();
+    };
+
+    // What came back unsent may never have been saved.
+    const adopt = (draft) => {
+      state.draft = draft;
+      state.clean = '';
+      changed();
+    };
+
+    // Recipients of "Reply all" put into an answer already begun.
+    const address = (source, mode) => {
+      if (!source) {
+        return;
+      }
+      const fields = source.querySelector('form').elements;
+      form.elements.to.value = fields.to.value;
+      form.elements.cc.value = fields.cc.value;
+      if (fields.cc.value !== '') {
+        showCopies();
+      }
+      title.dataset.empty = source.querySelector('[data-mail-title]').dataset.empty;
+      state.mode = mode;
+      dress();
+      changed();
+    };
 
     const focus = () => {
-      const to = win.querySelector('#mail-to');
-      if (to && to.value.trim() === '') {
+      const { to } = form.elements;
+      if (to.value.trim() === '') {
         to.focus();
       } else if (rich) {
         // A reply is written above the quoted message, as in webmail.
-        if (win.dataset.mode !== 'draft') {
+        if (!state.written && win.dataset.mode !== 'draft') {
           rich.editor.moveCursorToStart();
         }
         rich.editor.focus();
       }
+      if (state.inline) {
+        win.scrollIntoView({ block: 'nearest' });
+      }
     };
 
-    const api = { win, close, focus, adopt, restore: () => setMin(false), get draft() { return state.draft; }, get busy() { return state.dirty || state.sending || Boolean(state.saving); } };
+    const api = {
+      win, key, url, drafts: state.drafts, place, dress, close, leave, focus, adopt, address, restore: () => setMin(false),
+      get inline() { return state.inline; },
+      get mode() { return state.mode; },
+      get sending() { return state.sending; },
+      get written() { return state.written || state.draft !== null; },
+      get busy() { return state.dirty || state.sending || Boolean(state.saving); },
+    };
+    composers.add(api);
+    markDrafts();
     return api;
   };
 
@@ -941,13 +1172,32 @@
     }
   };
 
-  // A page that opened with the window (without script before, or after a failed send) gets the same behaviour.
-  composer = setupComposer(slot?.querySelector('[data-mail-composer]'));
-  composer?.focus();
+  // After sending, the new answer at the end of the conversation is in view.
+  const showLast = () => {
+    const last = [...frame().querySelectorAll('.mail-thread .mail-msg')].pop();
+    const show = () => last?.scrollIntoView({ block: 'nearest' });
+    show();
+    last?.querySelector('iframe')?.addEventListener('load', () => requestAnimationFrame(show), { once: true });
+  };
+
   setupFrame(frame());
 
+  // A page opened for writing by its address: the same form, over the ordinary page of the mailbox.
+  const served = document.querySelector('[data-mail-composer]');
+  if (served) {
+    const inline = Boolean(frame()?.contains(served));
+    const composer = setupComposer(served, { inline, key: inline ? threadKey() : '', url: location.href });
+    history.replaceState({ mail: true }, '', served.dataset.pageUrl);
+    if (inline) {
+      refresh();
+    }
+    composer.focus();
+  } else {
+    openDraft();
+  }
+
   window.addEventListener('beforeunload', (event) => {
-    if (composer?.busy) {
+    if ([...composers].some((one) => one.busy)) {
       event.preventDefault();
     }
   });
