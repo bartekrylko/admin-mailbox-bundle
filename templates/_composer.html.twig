@@ -1,0 +1,95 @@
+{% trans_default_domain 'admin_mailbox' %}
+{% set form = compose.form %}
+{% set target = here|merge({mode: compose.mode, uid: compose.uid, in: compose.in} + (compose.thread ? {thread: compose.thread} : {})) %}
+{# A window in the lower right corner, as in webmail: it stays open while the mail is read, and can be made small or large. #}
+<section class="mail-composer" role="dialog" aria-labelledby="mail-composer-title" data-mail-composer
+         data-mode="{{ compose.mode }}"
+         data-contacts-url="{{ path('admin_mail_contacts') }}"
+         data-action-url="{{ path('admin_mail_action') }}"
+         data-action-token="{{ csrf_token('mail_action') }}"
+         data-templates-url="{{ path('admin_mail_templates_save') }}"
+         data-templates-token="{{ csrf_token('mail_templates') }}"
+         {% if compose.mode == 'draft' %}data-draft-uid="{{ compose.uid }}" data-draft-folder="{{ compose.in }}"{% endif %}>
+  <div class="mail-composer__resize" data-mail-resize title="{{ 'composer.resize'|trans }}" aria-hidden="true"></div>
+  <header class="mail-composer__bar" data-mail-bar>
+    <h2 id="mail-composer-title" data-mail-title data-empty="{{ ('compose.' ~ compose.mode)|trans }}">{{ form.subject ?: ('compose.' ~ compose.mode)|trans }}</h2>
+    <span class="mail-composer__status" data-mail-status aria-live="polite"></span>
+    <button type="button" data-mail-win="min" title="{{ 'composer.minimize'|trans }}" aria-label="{{ 'composer.minimize'|trans }}" aria-expanded="true"><i class="fa fa-window-minimize"></i></button>
+    <button type="button" data-mail-win="max" title="{{ 'composer.maximize'|trans }}" aria-label="{{ 'composer.maximize'|trans }}" aria-pressed="false"><i class="fa fa-up-right-and-down-left-from-center"></i></button>
+    <a href="{{ path('admin_mail_index', here) }}" data-mail-win="close" title="{{ 'composer.close'|trans }}" aria-label="{{ 'composer.close'|trans }}"><i class="fa fa-xmark"></i></a>
+  </header>
+
+  <form class="mail-compose" id="mail-compose-form" method="post" enctype="multipart/form-data" data-mail-compose-form action="{{ path('admin_mail_compose', target) }}">
+    <div class="mail-composer__body">
+      {% for problem in compose.errors|default([]) %}
+        <div class="alert alert-danger">{{ problem }}</div>
+      {% endfor %}
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_compose') }}">
+
+      <div class="mail-field" data-mail-recipients>
+        <label for="mail-to">{{ 'compose.to'|trans }}</label>
+        <input id="mail-to" type="text" name="to" value="{{ form.to }}" autocomplete="off" placeholder="{{ 'compose.to_hint'|trans }}" data-mail-address role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mail-suggest">
+        <button type="button" class="mail-field__more" data-mail-ccbcc{{ form.cc or form.bcc ? ' hidden' : '' }}>{{ 'compose.cc_bcc'|trans }}</button>
+      </div>
+      <div class="mail-field" data-mail-cc{{ form.cc or form.bcc ? '' : ' data-mail-hidden' }}>
+        <label for="mail-cc">{{ 'compose.cc_short'|trans }}</label>
+        <input id="mail-cc" type="text" name="cc" value="{{ form.cc }}" autocomplete="off" title="{{ 'compose.cc'|trans }}" data-mail-address role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mail-suggest">
+      </div>
+      <div class="mail-field" data-mail-cc{{ form.cc or form.bcc ? '' : ' data-mail-hidden' }}>
+        <label for="mail-bcc">{{ 'compose.bcc_short'|trans }}</label>
+        <input id="mail-bcc" type="text" name="bcc" value="{{ form.bcc }}" autocomplete="off" title="{{ 'compose.bcc'|trans }}" data-mail-address role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mail-suggest">
+      </div>
+      <ul class="mail-suggest" id="mail-suggest" role="listbox" aria-label="{{ 'compose.suggestions'|trans }}" data-mail-suggest hidden></ul>
+      <div class="mail-field">
+        <label for="mail-subject">{{ 'compose.subject'|trans }}</label>
+        <input id="mail-subject" type="text" name="subject" value="{{ form.subject }}" maxlength="500" data-mail-subject>
+      </div>
+
+      <span class="visually-hidden" id="mail-text-label">{{ 'compose.body'|trans }}</span>
+      {% include '@AdminMailbox/_editor.html.twig' with {id: 'mail-body', text_name: 'body', html_name: 'body_html', text: "\n" ~ form.body, html: form.html, label_id: 'mail-text-label', rows: 12} %}
+
+      {% if compose.files %}
+        <fieldset class="mail-kept" data-mail-kept>
+          <legend>{{ 'compose.kept_files'|trans }}</legend>
+          {% for file in compose.files|filter(f => not f.inline) %}
+            <label><input type="checkbox" name="keep[]" value="{{ file.index }}"{{ file.index in form.keep ? ' checked' : '' }}> <i class="fa fa-paperclip"></i> {{ file.name }}</label>
+          {% endfor %}
+        </fieldset>
+      {% else %}
+        <fieldset class="mail-kept" data-mail-kept hidden><legend>{{ 'compose.kept_files'|trans }}</legend></fieldset>
+      {% endif %}
+      <ul class="mail-chosen" data-mail-chosen hidden></ul>
+      <div class="mail-drop" data-mail-drop hidden><i class="fa fa-paperclip"></i> {{ 'composer.drop'|trans }}</div>
+      <label class="mail-files-label" for="mail-files">{{ 'compose.add_files'|trans }}</label>
+      <input id="mail-files" class="form-control mail-files" type="file" name="files[]" multiple data-mail-files>
+    </div>
+
+    <footer class="mail-composer__foot">
+      <span class="mail-send">
+        <button class="btn btn-primary" type="submit" name="intent" value="send" data-mail-send title="{{ 'compose.send'|trans }} (Ctrl+Enter)"><i class="fa fa-paper-plane me-1"></i> {{ 'compose.send'|trans }}</button>
+        {% if compose.archivable %}
+          <button class="btn btn-primary" type="submit" name="intent" value="send_archive" data-mail-send title="{{ 'compose.send_archive_hint'|trans }}"><i class="fa fa-box-archive me-1"></i> {{ 'compose.send_archive'|trans }}</button>
+        {% endif %}
+      </span>
+      <button class="btn btn-secondary" type="submit" name="intent" value="draft" data-mail-save-draft><i class="fa fa-floppy-disk me-1"></i> {{ 'compose.save_draft'|trans }}</button>
+      <label class="mail-tool" for="mail-files" title="{{ 'compose.attach'|trans }}" data-mail-attach hidden><i class="fa fa-paperclip"></i><span class="visually-hidden">{{ 'compose.attach'|trans }}</span></label>
+      <span class="mail-templates" data-mail-templates-menu hidden>
+        <button type="button" class="mail-tool" data-mail-templates-toggle aria-expanded="false" aria-controls="mail-templates-list" title="{{ 'templates.title'|trans }}"><i class="fa fa-bookmark"></i><span class="visually-hidden">{{ 'templates.title'|trans }}</span></button>
+        <div class="mail-templates__menu" id="mail-templates-list" data-mail-templates-panel hidden>
+          <p class="mail-templates__head">{{ 'templates.insert'|trans }}</p>
+          <ul data-mail-templates-list></ul>
+          <p class="mail-templates__empty" data-mail-templates-empty>{{ 'templates.none'|trans }}</p>
+          <div class="mail-templates__save">
+            <label class="visually-hidden" for="mail-template-name">{{ 'templates.name'|trans }}</label>
+            <input id="mail-template-name" class="form-control form-control-sm" type="text" maxlength="120" placeholder="{{ 'templates.save_as'|trans }}" data-mail-template-name>
+            <button type="button" class="btn btn-sm btn-secondary" data-mail-template-save>{{ 'templates.save'|trans }}</button>
+          </div>
+          <a class="mail-templates__manage" href="{{ path('admin_mail_templates_index') }}">{{ 'templates.manage'|trans }}</a>
+        </div>
+        <script type="application/json" data-mail-templates>{{ compose.templates|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
+      </span>
+      <button type="button" class="mail-tool mail-discard" data-mail-discard title="{{ 'compose.discard'|trans }}" hidden><i class="fa fa-trash"></i><span class="visually-hidden">{{ 'compose.discard'|trans }}</span></button>
+      <a class="btn btn-link" href="{{ path('admin_mail_index', here) }}" data-mail-cancel>{{ 'compose.discard'|trans }}</a>
+    </footer>
+  </form>
+</section>

@@ -1,0 +1,70 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+{% trans_default_domain 'admin_mailbox' %}
+
+{% block body_class %}{{ parent() }} mail-page{% endblock %}
+{% block head_stylesheets %}{{ parent() }}<link rel="stylesheet" href="{{ asset('bundles/adminmailbox/mail.css') }}">{% endblock %}
+{% block content_title %}{{ 'templates.title'|trans }}{% endblock %}
+
+{% block page_actions %}
+  <a class="btn btn-secondary" href="{{ path('admin_mail_index') }}"><i class="fa fa-arrow-left me-1"></i> {{ 'templates.back'|trans }}</a>
+{% endblock %}
+
+{% block main %}
+  <div class="mail-templates-page">
+    <section>
+      <h2>{{ 'templates.list'|trans }}</h2>
+      <p class="mail-note">{{ 'templates.intro'|trans }}</p>
+      {% if templates %}
+        <ul class="mail-template-list">
+          {% for template in templates %}
+            <li>
+              <strong>{{ template.name }}</strong>
+              <span class="mail-template-list__text">{{ template.preview }}</span>
+              <a class="btn btn-sm btn-secondary" href="{{ path('admin_mail_templates_index', {edit: template.id}) }}">{{ 'templates.edit'|trans }}</a>
+              <form method="post" action="{{ path('admin_mail_templates_delete', {id: template.id}) }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_templates') }}">
+                <button class="btn btn-sm btn-link text-danger" type="submit">{{ 'templates.delete'|trans }}</button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mail-empty">{{ 'templates.none'|trans }}</p>
+      {% endif %}
+    </section>
+
+    <section>
+      <h2 id="mail-template-form-title">{{ (editing and editing.id ? 'templates.edit_title' : 'templates.new_title')|trans }}</h2>
+      {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+      <form class="mail-compose" method="post" action="{{ path('admin_mail_templates_save') }}" data-mail-editor-form>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_templates') }}">
+        {% if editing and editing.id %}<input type="hidden" name="id" value="{{ editing.id }}">{% endif %}
+        <label class="form-label" for="mail-template-name-field">{{ 'templates.name'|trans }}</label>
+        <input id="mail-template-name-field" class="form-control" type="text" name="name" maxlength="120" required value="{{ editing.name|default('') }}">
+        <label class="form-label" id="mail-template-text-label" for="mail-template-text">{{ 'templates.text'|trans }}</label>
+        {% include '@AdminMailbox/_editor.html.twig' with {id: 'mail-template', text_name: 'text', html_name: 'html', text: editing.html|default('')|striptags, html: editing.html|default(''), label_id: 'mail-template-text-label', rows: 8} %}
+        <div class="mail-compose__buttons">
+          <button class="btn btn-primary" type="submit">{{ 'templates.save'|trans }}</button>
+          {% if editing and editing.id %}<a class="btn btn-link" href="{{ path('admin_mail_templates_index') }}">{{ 'cancel'|trans }}</a>{% endif %}
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>{{ 'templates.signature'|trans }}</h2>
+      <p class="mail-note">{{ 'templates.signature_intro'|trans }}</p>
+      <form class="mail-compose" method="post" action="{{ path('admin_mail_templates_signature') }}" data-mail-editor-form>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_templates') }}">
+        <span class="visually-hidden" id="mail-signature-label">{{ 'templates.signature'|trans }}</span>
+        {% include '@AdminMailbox/_editor.html.twig' with {id: 'mail-signature', text_name: 'text', html_name: 'html', text: signature|striptags, html: signature, label_id: 'mail-signature-label', rows: 4} %}
+        <div class="mail-compose__buttons">
+          <button class="btn btn-primary" type="submit">{{ 'templates.signature_save'|trans }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <script src="{{ asset('bundles/adminmailbox/vendor/dompurify/purify.min.js') }}" defer></script>
+  <script src="{{ asset('bundles/adminmailbox/vendor/squire/squire.js') }}" defer></script>
+  <script src="{{ asset('bundles/adminmailbox/mail.js') }}" defer></script>
+{% endblock %}

@@ -21,6 +21,21 @@ final class AdminMailbox
 {
     public const PER_PAGE = 25;
 
+    /** Headers read at most to put one page of conversations together. */
+    private const MAX_WINDOW = 1500;
+
+    /** Own replies read from "Sent" to complete the conversations of the inbox. */
+    private const SENT_WINDOW = 150;
+
+    /** Messages of one conversation shown at most, the newest ones. */
+    private const MAX_THREAD = 50;
+
+    /** References searched for one conversation: the first (its start) and the latest ones. */
+    private const MAX_IDS = 12;
+
+    /** Recent messages whose addresses are offered while typing a recipient. */
+    private const CONTACT_WINDOW = 200;
+
     /** Larger messages would not fit in PHP's memory; they are left to a desktop client. */
     private const MAX_BYTES = 15 * 1024 * 1024;
 
@@ -35,6 +50,16 @@ final class AdminMailbox
         '\\drafts' => 'drafts',
         '\\junk' => 'junk',
         '\\trash' => 'trash',
+        '\\archive' => 'archive',
+    ];
+
+    /** Names of special folders on servers that do not flag them. */
+    private const NAMES = [
+        'sent' => ['sent', 'sent items', 'sent messages', 'wysłane'],
+        'drafts' => ['drafts', 'szkice', 'robocze'],
+        'junk' => ['junk', 'spam'],
+        'trash' => ['trash', 'deleted items', 'kosz'],
+        'archive' => ['archive', 'archives', 'archiwum'],
     ];
 
     private ?Mailbox $mailbox = null;
@@ -93,33 +118,185 @@ final class AdminMailbox
     }
 
     /**
-     * @return array{rows:list<array<string,mixed>>,total:int,pages:int,page:int,unread:int}
+     * One page of the folder as conversations, newest first. Drafts stay one per row: each opens in the editor.
+     *
+     * @return array{rows:list<array<string,mixed>>,total:int,page:int,more:bool,unread:int,drafts:int}
      */
     public function list(string $folder, int $page, string $search = ''): array
     {
         $page = max(1, $page);
-        $query = $this->folder($folder)->messages()->withHeaders()->withFlags()->newest();
+        $role = $this->role($folder);
+        $query = $this->folder($folder)->messages();
+        SearchQuery::apply($query, $search);
+        $uids = $query->uids()->sortDesc()->values()->all();
 
-        // The library sends the phrase as a quoted string or a literal, so it cannot add commands.
-        $search = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', mb_scrub($search, 'UTF-8'))), 0, 200);
-        if ('' !== $search) {
-            $query->text($search);
+        $want = $page * self::PER_PAGE;
+        $window = min(\count($uids), self::MAX_WINDOW, max(3 * self::PER_PAGE, 2 * $want));
+        $messages = [];
+        $read = 0;
+        $groups = [];
+
+        while (true) {
+            array_push($messages, ...$this->heads($folder, \array_slice($uids, $read, $window - $read)));
+            $read = $window;
+            $groups = 'drafts' === $role ? array_map(static fn (array $m): array => [$m], $messages) : Threads::group($messages);
+
+            if (\count($groups) > $want || $window >= \count($uids) || $window >= self::MAX_WINDOW) {
+                break;
+            }
+            $window = min(\count($uids), self::MAX_WINDOW, 2 * $window);
         }
 
-        $result = $query->paginate(self::PER_PAGE, $page);
-        $rows = [];
-
-        foreach ($result->items() as $message) {
-            $rows[] = $this->summary($message);
-        }
+        $sent = \in_array($role, ['inbox', 'archive'], true) && '' === trim($search) ? $this->recentSent() : [];
+        $rows = $this->conversations($groups, $sent);
 
         return [
-            'rows' => $rows,
-            'total' => $result->total(),
-            'pages' => max(1, (int) ceil($result->total() / self::PER_PAGE)),
+            'rows' => \array_slice($rows, ($page - 1) * self::PER_PAGE, self::PER_PAGE),
+            'total' => \count($uids),
             'page' => $page,
+            'more' => \count($rows) > $want || $window < \count($uids),
             'unread' => $this->folder('INBOX')->messages()->unseen()->count(),
+            'drafts' => null === ($drafts = $this->roleFolder('drafts')) ? 0 : $drafts->messages()->count(),
         ];
+    }
+
+    /**
+     * The whole conversation of a message, from every folder except the trash and spam (unless it is
+     * read there), oldest first. The chosen message, the unread ones and the latest are open;
+     * $open names more as "folder:uid". Opening marks the conversation read, as webmail does.
+     *
+     * @param list<string> $open
+     *
+     * @return array{subject:string,messages:list<array<string,mixed>>,uids:list<int>,flagged:bool,reply:?array<string,mixed>}|null
+     */
+    public function conversation(string $folder, int $uid, array $open = []): ?array
+    {
+        $head = $this->head($folder, $uid);
+        if (null === $head) {
+            return null;
+        }
+
+        $anchor = $this->summary($head) + ['folder' => $folder];
+        $found = [$folder.':'.$uid => $anchor];
+        $ids = $this->threadIds($anchor);
+
+        foreach ($this->loadFolders() as $f) {
+            if ([] === $ids || (\in_array($f['role'], ['trash', 'junk'], true) && $f['path'] !== $folder)) {
+                continue;
+            }
+            foreach ($this->threadHeads($f['folder'], $ids) as $message) {
+                $found[$f['path'].':'.$message['uid']] ??= $message;
+            }
+        }
+
+        // The same message can sit in two folders (sent to oneself, copied); the one in the folder being read wins.
+        $byId = [];
+        foreach ($found as $key => $message) {
+            $id = mb_strtolower((string) $message['messageId']);
+            if ('' === $id || !isset($byId[$id]) || $message['folder'] === $folder) {
+                $byId['' === $id ? $key : $id] = $key;
+            }
+        }
+        $messages = array_values(array_intersect_key($found, array_flip($byId)));
+        usort($messages, static fn (array $a, array $b): int => [$a['date']?->getTimestamp() ?? 0, $a['uid']] <=> [$b['date']?->getTimestamp() ?? 0, $b['uid']]);
+        $messages = \array_slice($messages, -self::MAX_THREAD);
+
+        $last = array_key_last($messages);
+        $unread = [];
+        foreach ($messages as $i => $message) {
+            $key = $message['folder'].':'.$message['uid'];
+            $role = $this->role($message['folder']);
+            if (!$message['seen'] && 'drafts' !== $role) {
+                $open[] = $key;
+                $unread[$message['folder']][] = $message['uid'];
+            }
+            $messages[$i] += ['key' => $key, 'role' => $role, 'own' => $this->isOwn($message['fromEmail'])];
+            $messages[$i]['expanded'] = 'drafts' !== $role && ($i === $last || $key === $folder.':'.$uid || \in_array($key, $open, true));
+        }
+
+        if ($this->markReadOnOpen) {
+            foreach ($unread as $path => $uids) {
+                $this->store($path, $uids, '\\Seen', '+');
+            }
+        }
+
+        foreach ($messages as $i => $message) {
+            if ($message['expanded']) {
+                $messages[$i] = ['seen' => true] + ($this->load($message['folder'], $message['uid']) ?? []) + $message;
+            }
+        }
+
+        $here = array_values(array_filter($messages, static fn (array $m): bool => $m['folder'] === $folder));
+        $replyable = array_values(array_filter($messages, static fn (array $m): bool => 'drafts' !== $m['role']));
+        $received = array_values(array_filter($replyable, static fn (array $m): bool => !$m['own']));
+
+        return [
+            'subject' => (string) ($messages[0]['subject'] ?? ''),
+            'messages' => $messages,
+            'uids' => array_column($here, 'uid'),
+            'flagged' => [] !== array_filter($here, static fn (array $m): bool => (bool) $m['flagged']),
+            // Answering a thread answers its last message from the other side, or the last at all.
+            'reply' => end($received) ?: (end($replyable) ?: null),
+        ];
+    }
+
+    /**
+     * Addresses of recent correspondence, most frequent first, offered while typing a recipient.
+     *
+     * @return list<array{name:string,email:string}>
+     */
+    public function contacts(): array
+    {
+        $seen = [];
+        $sources = [[$this->folder('INBOX'), ['From', 'Reply-To', 'Cc']]];
+        if (null !== $sent = $this->roleFolder('sent')) {
+            $sources[] = [$sent, ['To', 'Cc', 'Bcc']];
+        }
+
+        foreach ($sources as [$folder, $headers]) {
+            $uids = \array_slice($folder->messages()->uids()->sortDesc()->values()->all(), 0, self::CONTACT_WINDOW);
+            if ([] === $uids) {
+                continue;
+            }
+            $query = $folder->messages()->withHeaders();
+            $query->uid($uids);
+            foreach ($query->get() as $message) {
+                foreach ($headers as $header) {
+                    foreach ($message->addresses($header) as $address) {
+                        $email = mb_strtolower(Charset::toUtf8($address->email()));
+                        if ('' === $email || $this->isOwn($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                            continue;
+                        }
+                        $seen[$email] ??= ['name' => '', 'email' => $email, 'count' => 0];
+                        ++$seen[$email]['count'];
+                        $name = trim(Charset::toUtf8($address->name()), " \t\"'");
+                        if ('' === $seen[$email]['name'] && $name !== $email) {
+                            $seen[$email]['name'] = $name;
+                        }
+                    }
+                }
+            }
+        }
+
+        usort($seen, static fn (array $a, array $b): int => $b['count'] <=> $a['count']);
+
+        return array_map(static fn (array $c): array => ['name' => $c['name'], 'email' => $c['email']], \array_slice($seen, 0, 500));
+    }
+
+    /**
+     * The message as it came, headers and all, for "show original".
+     *
+     * @return array{subject:string,contents:string}|null
+     */
+    public function raw(string $folder, int $uid): ?array
+    {
+        if (($this->head($folder, $uid)?->size() ?? PHP_INT_MAX) > self::MAX_BYTES) {
+            return null;
+        }
+
+        $message = $this->folder($folder)->messages()->withHeaders()->withBody()->find($uid);
+
+        return null === $message ? null : ['subject' => (string) $message->subject(), 'contents' => (string) $message];
     }
 
     /**
@@ -129,6 +306,22 @@ final class AdminMailbox
      */
     public function message(string $folder, int $uid): ?array
     {
+        $message = $this->load($folder, $uid);
+
+        // Set outright: a server may not mark a message read just because its body was fetched.
+        if (null !== $message && $this->markReadOnOpen && !$message['seen']) {
+            $this->store($folder, [$uid], '\\Seen', '+');
+            $message['seen'] = true;
+        }
+
+        return $message;
+    }
+
+    /**
+     * @return array<string,mixed>|null
+     */
+    private function load(string $folder, int $uid): ?array
+    {
         $head = $this->head($folder, $uid);
 
         if (null === $head) {
@@ -137,14 +330,8 @@ final class AdminMailbox
 
         $empty = ['html' => null, 'inline' => [], 'attachments' => [], 'messageId' => null, 'inReplyTo' => null, 'references' => []];
 
-        // Set outright: a server may not mark a message read just because its body was fetched.
-        $read = $this->markReadOnOpen && !$head->isSeen();
-        if ($read) {
-            $this->store($folder, [$uid], '\\Seen', '+');
-        }
-
         if ($head->size() > self::MAX_BYTES) {
-            return ['seen' => $head->isSeen() || $read] + $this->summary($head) + ['text' => '', 'tooLarge' => true] + $empty;
+            return $this->summary($head) + ['folder' => $folder, 'text' => '', 'tooLarge' => true] + $empty;
         }
 
         $message = $this->folder($folder)->messages()->withHeaders()->withBody()->withFlags()->find($uid);
@@ -173,7 +360,8 @@ final class AdminMailbox
             $text = trim((string) preg_replace("/\n\s*\n+/", "\n\n", $text));
         }
 
-        return ['seen' => $message->isSeen() || $read] + $this->summary($message) + [
+        return $this->summary($message) + [
+            'folder' => $folder,
             'text' => (string) $text,
             'html' => $html,
             'inline' => null === $html ? [] : $this->inlinePictures($message),
@@ -239,7 +427,7 @@ final class AdminMailbox
      *
      * @return bool false when the mail went out but could not be filed
      */
-    public function send(Email $email, ?string $folder = null, ?int $uid = null, string $mode = 'new'): bool
+    public function send(Email $email, ?string $folder = null, ?int $uid = null, string $mode = 'new', bool $archive = false): bool
     {
         $sent = $this->transport->send($email);
 
@@ -252,6 +440,17 @@ final class AdminMailbox
                 } elseif ('draft' === $mode && 'drafts' === $this->role($folder)) {
                     $this->destroy($folder, [$uid]);
                 }
+            }
+
+            $answered = Threads::ids(null, $email->getHeaders()->get('In-Reply-To')?->getBodyAsString());
+            $thread = Threads::ids($email->getHeaders()->get('References')?->getBodyAsString(), null);
+            $inbox = $this->folder('INBOX');
+            // A saved draft no longer points at the message it answers; In-Reply-To still does.
+            if ('draft' === $mode && [] !== $answered && [] !== $replied = $this->threadUids($inbox, $answered, false)) {
+                $this->store('INBOX', $replied, '\\Answered', '+');
+            }
+            if ($archive && [] !== $thread && [] !== $done = $this->threadUids($inbox, $thread)) {
+                $this->move('INBOX', $done, $this->specialFolder('archive', 'Archive')->path());
             }
 
             return true;
@@ -308,6 +507,12 @@ final class AdminMailbox
                 : $this->move($folder, $uids, $this->specialFolder('trash', 'Trash')->path()),
             'junk' => $this->move($folder, $uids, $this->specialFolder('junk', 'Junk')->path()),
             'inbox' => $this->move($folder, $uids, 'INBOX'),
+            'archive' => 'archive' === $role
+                ? throw new MailboxError('error.already_archived')
+                : $this->move($folder, $uids, $this->specialFolder('archive', 'Archive')->path()),
+            'discard' => 'drafts' === $role
+                ? $this->destroy($folder, $uids)
+                : throw new MailboxError('error.discard_only_drafts'),
             'move' => $this->move($folder, $uids, $this->folder((string) $target)->path()),
             'purge' => 'trash' === $role
                 ? $this->destroy($folder, $uids)
@@ -345,6 +550,181 @@ final class AdminMailbox
         }
 
         throw new MailboxError('error.no_such_folder');
+    }
+
+    /**
+     * Headers and flags of the given messages of a folder, newest first.
+     *
+     * @param list<int> $uids
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function heads(string $folder, array $uids): array
+    {
+        $messages = [];
+        foreach (array_chunk($uids, 250) as $chunk) {
+            $query = $this->folder($folder)->messages()->withHeaders()->withFlags();
+            $query->uid($chunk);
+            foreach ($query->get() as $message) {
+                $messages[] = $this->summary($message) + ['folder' => $folder];
+            }
+        }
+        usort($messages, static fn (array $a, array $b): int => $b['uid'] <=> $a['uid']);
+
+        return $messages;
+    }
+
+    /**
+     * The latest own messages, to show the replies inside the conversations of the inbox.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function recentSent(): array
+    {
+        $sent = $this->roleFolder('sent');
+        if (null === $sent) {
+            return [];
+        }
+
+        return $this->heads($sent->path(), \array_slice($sent->messages()->uids()->sortDesc()->values()->all(), 0, self::SENT_WINDOW));
+    }
+
+    /**
+     * Rows of the list: one per conversation, ordered by its newest message of this folder.
+     * Own replies from "Sent" are counted in, but only the folder's messages are acted on.
+     *
+     * @param list<list<array<string,mixed>>> $groups
+     * @param list<array<string,mixed>>       $sent
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function conversations(array $groups, array $sent): array
+    {
+        if ([] !== $sent) {
+            $tagged = [];
+            foreach ($groups as $group) {
+                array_push($tagged, ...$group);
+            }
+            foreach ($sent as $message) {
+                $tagged[] = ['extra' => true] + $message;
+            }
+            $groups = array_filter(Threads::group($tagged), static fn (array $g): bool => [] !== array_filter($g, static fn (array $m): bool => !isset($m['extra'])));
+        }
+
+        $rows = [];
+        foreach ($groups as $group) {
+            $own = array_values(array_filter($group, static fn (array $m): bool => !isset($m['extra'])));
+            usort($own, static fn (array $a, array $b): int => [$b['date']?->getTimestamp() ?? 0, $b['uid']] <=> [$a['date']?->getTimestamp() ?? 0, $a['uid']]);
+            usort($group, static fn (array $a, array $b): int => ($a['date']?->getTimestamp() ?? 0) <=> ($b['date']?->getTimestamp() ?? 0));
+
+            $people = [];
+            foreach ($group as $message) {
+                $name = $this->isOwn($message['fromEmail']) ? '' : (string) $message['who'];
+                $people[mb_strtolower($name)] = ['name' => $name, 'unread' => !$message['seen'] || ($people[mb_strtolower($name)]['unread'] ?? false)];
+            }
+
+            $ids = array_unique(array_map(static fn (array $m): string => mb_strtolower((string) $m['messageId']) ?: $m['folder'].':'.$m['uid'], $group));
+            $rows[] = $own[0] + [
+                'uids' => array_column($own, 'uid'),
+                'count' => \count($ids),
+                'people' => array_values($people),
+                'threadSubject' => (string) $group[0]['subject'],
+                'unseen' => [] !== array_filter($own, static fn (array $m): bool => !$m['seen']),
+                'starred' => [] !== array_filter($own, static fn (array $m): bool => (bool) $m['flagged']),
+                'replied' => [] !== array_filter($group, static fn (array $m): bool => (bool) $m['answered'] || isset($m['extra'])),
+                'attached' => [] !== array_filter($group, static fn (array $m): bool => (bool) $m['attachment']),
+                'sort' => [$own[0]['date']?->getTimestamp() ?? 0, $own[0]['uid']],
+            ];
+        }
+
+        usort($rows, static fn (array $a, array $b): int => $b['sort'] <=> $a['sort']);
+
+        return $rows;
+    }
+
+    /**
+     * The ids a conversation is found by: the start of the thread, the latest references and the message itself.
+     *
+     * @param array<string,mixed> $message
+     *
+     * @return list<string>
+     */
+    private function threadIds(array $message): array
+    {
+        $refs = $message['refs'];
+        $ids = [] === $refs ? [] : [$refs[0], ...\array_slice($refs, 1 - self::MAX_IDS)];
+        if (null !== $own = Threads::ids((string) $message['messageId'], null)[0] ?? null) {
+            $ids[] = $own;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Messages of a folder that are, answer or follow any of the given ids.
+     *
+     * @param list<string> $ids
+     *
+     * @return list<int>
+     */
+    private function threadUids(FolderInterface $folder, array $ids, bool $followers = true): array
+    {
+        return array_column($this->threadHeads($folder, $ids, $followers), 'uid');
+    }
+
+    /**
+     * IMAP finds a header by a part of it ("a1@x" also finds "xa1@x"), so the ids are compared again here.
+     *
+     * @param list<string> $ids
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function threadHeads(FolderInterface $folder, array $ids, bool $followers = true): array
+    {
+        $ids = array_map(mb_strtolower(...), $ids);
+        $wanted = array_flip($ids);
+
+        return array_values(array_filter(
+            $this->heads($folder->path(), $this->searchThread($folder, $ids, $followers)),
+            static fn (array $m): bool => isset($wanted[Threads::ids((string) $m['messageId'], null)[0] ?? ''])
+                || ($followers && [] !== array_intersect_key(array_flip($m['refs']), $wanted)),
+        ));
+    }
+
+    /**
+     * @param list<string> $ids
+     *
+     * @return list<int>
+     */
+    private function searchThread(FolderInterface $folder, array $ids, bool $followers): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+
+        $query = $folder->messages();
+        $query->where(static function ($query) use ($ids, $followers): void {
+            foreach ($ids as $id) {
+                $query->orWhere(static fn ($q) => $q->header('Message-ID', $id));
+                if ($followers) {
+                    $query->orWhere(static fn ($q) => $q->header('References', $id));
+                    $query->orWhere(static fn ($q) => $q->header('In-Reply-To', $id));
+                }
+            }
+        });
+
+        return array_values(array_map('intval', $query->uids()->sortDesc()->values()->all()));
+    }
+
+    private function roleFolder(string $role): ?FolderInterface
+    {
+        foreach ($this->loadFolders() as $f) {
+            if ($role === $f['role']) {
+                return $f['folder'];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -396,10 +776,8 @@ final class AdminMailbox
      */
     private function specialFolder(string $role, string $name): FolderInterface
     {
-        foreach ($this->loadFolders() as $f) {
-            if ($role === $f['role']) {
-                return $f['folder'];
-            }
+        if (null !== $folder = $this->roleFolder($role)) {
+            return $folder;
         }
 
         $inbox = $this->folder('INBOX');
@@ -478,6 +856,7 @@ final class AdminMailbox
                 default => $email,
             },
             'fromEmail' => $email,
+            'fromName' => '' !== $name && $name !== $email ? $name : '',
             'replyTo' => Charset::toUtf8($replyTo?->email() ?: $email),
             'to' => self::emails($message->to()),
             'cc' => self::emails($message->cc()),
@@ -486,6 +865,9 @@ final class AdminMailbox
             'seen' => $message->isSeen(),
             'answered' => $message->isAnswered(),
             'flagged' => $message->isFlagged(),
+            'messageId' => $message->messageId(),
+            'refs' => Threads::ids($message->header('References')?->getRawValue(), $message->header('In-Reply-To')?->getRawValue()),
+            'attachment' => str_starts_with(strtolower(trim((string) $message->header('Content-Type')?->getRawValue())), 'multipart/mixed'),
         ];
     }
 
@@ -593,8 +975,7 @@ final class AdminMailbox
             } else {
                 foreach (self::SPECIAL as $flag => $specialRole) {
                     // The server flags special folders; older ones only name them.
-                    if (in_array($flag, $flags, true) || 0 === strcasecmp($folder->name(), $specialRole)
-                        || ('junk' === $specialRole && 0 === strcasecmp($folder->name(), 'spam'))) {
+                    if (in_array($flag, $flags, true) || in_array(mb_strtolower($label), self::NAMES[$specialRole], true)) {
                         $role = $specialRole;
                         break;
                     }
@@ -604,7 +985,7 @@ final class AdminMailbox
             $folders[] = ['path' => $path, 'label' => $label, 'role' => $role, 'folder' => $folder];
         }
 
-        $order = ['inbox' => 0, 'sent' => 1, '' => 2, 'drafts' => 3, 'junk' => 4, 'trash' => 5];
+        $order = ['inbox' => 0, 'sent' => 1, 'drafts' => 2, 'archive' => 3, '' => 4, 'junk' => 5, 'trash' => 6];
         usort($folders, static fn (array $a, array $b): int => [$order[$a['role']], $a['label']] <=> [$order[$b['role']], $b['label']]);
 
         return $this->folders = $folders;

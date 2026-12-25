@@ -6,7 +6,7 @@ parameters:
     ignoreErrors:
         # Doctrine assigns the id; the package never reads it.
         - identifier: property.unusedType
-          path: src/Entity/TrustedSender.php
+          paths: [src/Entity/TrustedSender.php, src/Entity/MailTemplate.php]
         - identifier: property.onlyWritten
           path: src/Entity/TrustedSender.php
         # unseen() comes through the query's __call, which returns the message query that has count().

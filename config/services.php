@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use Bartekrylko\AdminMailboxBundle\Controller\MailboxController;
+use Bartekrylko\AdminMailboxBundle\Controller\TemplatesController;
 use Bartekrylko\AdminMailboxBundle\Mailbox\AdminMailbox;
+use Bartekrylko\AdminMailboxBundle\Mailbox\MailTemplates;
 use Bartekrylko\AdminMailboxBundle\Mailbox\RemoteImages;
 use Bartekrylko\AdminMailboxBundle\Mailbox\TrustedSenders;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -22,11 +24,17 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(RemoteImages::class)->arg('$http', service('http_client'));
     $services->set(TrustedSenders::class);
+    $services->set(MailTemplates::class);
 
     $services->set(MailboxController::class)
         ->arg('$role', param('admin_mailbox.role'))
         ->arg('$fromName', param('admin_mailbox.from_name'))
         ->arg('$timezone', param('admin_mailbox.timezone'))
+        ->tag('controller.service_arguments')
+        ->tag('ea.admin_route_controller');
+
+    $services->set(TemplatesController::class)
+        ->arg('$role', param('admin_mailbox.role'))
         ->tag('controller.service_arguments')
         ->tag('ea.admin_route_controller');
 };

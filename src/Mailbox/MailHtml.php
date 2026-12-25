@@ -14,7 +14,9 @@ final class MailHtml
     private const HEAD = '<!doctype html><meta charset="utf-8">'
         .'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">'
         .'<meta name="referrer" content="no-referrer"><base target="_blank">'
-        .'<style>body{font-family:system-ui,sans-serif;color:#10221b;background:#fff;margin:12px;overflow-wrap:anywhere}img{max-width:100%}</style>';
+        .'<style>body{font-family:system-ui,sans-serif;color:#10221b;background:#fff;margin:12px;overflow-wrap:anywhere}img{max-width:100%}'
+        .'details.mail-quote>summary{display:inline-block;list-style:none;margin:6px 0;padding:0 7px;border-radius:7px;background:#e8ecea;color:#3d4f47;font:700 12px/16px system-ui,sans-serif;letter-spacing:1px;cursor:pointer}'
+        .'details.mail-quote>summary::-webkit-details-marker{display:none}details.mail-quote[open]>summary{margin-bottom:8px}</style>';
 
     private const DROPPED = ['script', 'meta', 'base', 'link', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'template', 'portal'];
 
@@ -27,7 +29,7 @@ final class MailHtml
      * @param array<string,string> $inline content id => data: URI of pictures sent inside the message
      * @param array<string,string> $remote address => data: URI of outside pictures fetched for the reader
      */
-    private function __construct(private readonly array $inline, private readonly array $remote)
+    private function __construct(private readonly array $inline, private readonly array $remote, private readonly ?string $fold = null)
     {
     }
 
@@ -35,11 +37,13 @@ final class MailHtml
      * @param array<string,string> $inline
      * @param array<string,string> $remote
      *
+     * @param string|null          $fold   when given, the quoted history at the end hides behind a button with this title
+     *
      * @return array{document:string,remote:list<string>} "remote" lists every outside picture the mail refers to
      */
-    public static function render(string $html, array $inline = [], array $remote = []): array
+    public static function render(string $html, array $inline = [], array $remote = [], ?string $fold = null): array
     {
-        $renderer = new self($inline, $remote);
+        $renderer = new self($inline, $remote, $fold);
         $body = $renderer->clean($html);
 
         return ['document' => self::HEAD.$body, 'remote' => array_keys($renderer->found)];
@@ -48,7 +52,28 @@ final class MailHtml
     /**
      * A plain text mail as HTML: everything escaped, web addresses clickable.
      */
-    public static function fromText(string $text): string
+    public static function fromText(string $text, ?string $fold = null): string
+    {
+        $lines = preg_split('/\R/u', rtrim($text)) ?: [];
+        $start = \count($lines);
+        // The quoted history is the run of "> " lines at the end, with the "… wrote:" line above it.
+        while ($start > 0 && (str_starts_with(ltrim($lines[$start - 1]), '>') || '' === trim($lines[$start - 1]))) {
+            --$start;
+        }
+        if (null !== $fold && $start < \count($lines) && $start > 0 && str_ends_with(rtrim($lines[$start - 1]), ':') && mb_strlen($lines[$start - 1]) < 300) {
+            --$start;
+        }
+        if (null === $fold || $start >= \count($lines) || [] === array_filter(\array_slice($lines, $start), static fn (string $l): bool => str_starts_with(ltrim($l), '>'))
+            || '' === trim(implode('', \array_slice($lines, 0, $start)))) {
+            return self::textHtml($text);
+        }
+
+        return self::textHtml(implode("\n", \array_slice($lines, 0, $start)))
+            .'<details class="mail-quote"><summary title="'.htmlspecialchars($fold, \ENT_QUOTES | \ENT_SUBSTITUTE, 'UTF-8').'">•••</summary>'
+            .self::textHtml(implode("\n", \array_slice($lines, $start))).'</details>';
+    }
+
+    private static function textHtml(string $text): string
     {
         $parts = preg_split('#(https?://[^\s<>"\']+[^\s<>"\'.,;:!?)\]])#i', $text, -1, \PREG_SPLIT_DELIM_CAPTURE) ?: [$text];
         $html = '';
@@ -111,7 +136,56 @@ final class MailHtml
             }
         }
 
+        if (null !== $this->fold) {
+            $this->foldQuote($dom);
+        }
+
         return (string) $dom->saveHTML($dom->documentElement);
+    }
+
+    /**
+     * Hides the quoted history at the end of the mail behind a "•••" button, as webmail does:
+     * the first outermost quote with nothing written after it, with its "… wrote:" line.
+     */
+    private function foldQuote(\DOMDocument $dom): void
+    {
+        $xpath = new \DOMXPath($dom);
+        $quotes = $xpath->query('//blockquote[not(ancestor::blockquote)] | //*[contains(concat(" ", normalize-space(@class), " "), " gmail_quote ")][not(ancestor::blockquote)]');
+
+        foreach (false === $quotes ? [] : $quotes as $quote) {
+            if (!$quote instanceof \DOMElement || null === $quote->parentNode || !$this->hasTextBefore($xpath, $quote)) {
+                continue;
+            }
+            $after = $xpath->query('following::text()[normalize-space()][not(ancestor::style)]', $quote);
+            if (false === $after || $after->length > 0) {
+                continue;
+            }
+
+            $details = $dom->createElement('details');
+            $details->setAttribute('class', 'mail-quote');
+            $summary = $dom->createElement('summary', '•••');
+            $summary->setAttribute('title', (string) $this->fold);
+            $details->appendChild($summary);
+
+            $intro = $quote->previousSibling;
+            while ($intro instanceof \DOMText && '' === trim($intro->textContent)) {
+                $intro = $intro->previousSibling;
+            }
+            $quote->parentNode->insertBefore($details, $quote);
+            if (null !== $intro && str_ends_with(rtrim($intro->textContent), ':') && mb_strlen($intro->textContent) < 300 && $this->hasTextBefore($xpath, $intro)) {
+                $details->appendChild($intro);
+            }
+            $details->appendChild($quote);
+
+            return;
+        }
+    }
+
+    private function hasTextBefore(\DOMXPath $xpath, \DOMNode $node): bool
+    {
+        $before = $xpath->query('preceding::text()[normalize-space()][not(ancestor::style)][not(ancestor::head)]', $node);
+
+        return false !== $before && $before->length > 0;
     }
 
     private function attribute(\DOMElement $element, string $tag, \DOMAttr $attribute): void

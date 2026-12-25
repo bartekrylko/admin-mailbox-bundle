@@ -8,6 +8,7 @@ use Bartekrylko\AdminMailboxBundle\Mailbox\AdminMailbox;
 use Bartekrylko\AdminMailboxBundle\Mailbox\MailboxError;
 use Bartekrylko\AdminMailboxBundle\Mailbox\MailComposer;
 use Bartekrylko\AdminMailboxBundle\Mailbox\MailHtml;
+use Bartekrylko\AdminMailboxBundle\Mailbox\MailTemplates;
 use Bartekrylko\AdminMailboxBundle\Mailbox\OutgoingHtml;
 use Bartekrylko\AdminMailboxBundle\Mailbox\RemoteImages;
 use Bartekrylko\AdminMailboxBundle\Mailbox\TrustedSenders;
@@ -16,6 +17,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\HeaderUtils;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Mime\Exception\RfcComplianceException;
@@ -39,6 +41,7 @@ final class MailboxController extends AbstractController
         private readonly AdminMailbox $mailbox,
         private readonly RemoteImages $images,
         private readonly TrustedSenders $trusted,
+        private readonly MailTemplates $templates,
         private readonly LoggerInterface $logger,
         private readonly TranslatorInterface $translator,
         private readonly string $role,
@@ -54,12 +57,63 @@ final class MailboxController extends AbstractController
         return $this->client($this->where($request));
     }
 
+    /**
+     * The conversation of a message. "open" opens one more of its messages, "images" loads the
+     * outside pictures of one (both "folder:uid").
+     */
     #[AdminRoute(path: '/{uid}', name: 'show', options: ['methods' => ['GET'], 'requirements' => ['uid' => '\d+']])]
     public function show(int $uid, Request $request): Response
     {
         $this->denyAccessUnlessGranted($this->role);
 
-        return $this->reader($this->where($request), $uid);
+        return $this->reader($this->where($request), $uid, $request->query->getString('open'), $request->query->getString('images'));
+    }
+
+    /**
+     * Addresses of recent correspondence for the recipient fields.
+     */
+    #[AdminRoute(path: '/contacts', name: 'contacts', options: ['methods' => ['GET']])]
+    public function contacts(): JsonResponse
+    {
+        $this->denyAccessUnlessGranted($this->role);
+
+        try {
+            $contacts = $this->mailbox->isConfigured() ? $this->mailbox->contacts() : [];
+        } catch (\Throwable $e) {
+            $this->logger->error('Mailbox: reading contacts failed.', ['exception' => $e::class]);
+            $contacts = [];
+        }
+
+        return new JsonResponse($contacts, 200, ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * The message as it came, for checking its headers; always a download.
+     */
+    #[AdminRoute(path: '/{uid}/original', name: 'original', options: ['methods' => ['GET'], 'requirements' => ['uid' => '\d+']])]
+    public function original(int $uid, Request $request): Response
+    {
+        $this->denyAccessUnlessGranted($this->role);
+
+        try {
+            $raw = $this->mailbox->raw($request->query->getString('folder', 'INBOX'), $uid);
+        } catch (\Throwable $e) {
+            $this->logger->error('Mailbox: reading the original failed.', ['exception' => $e::class]);
+            $raw = null;
+        }
+
+        if (null === $raw) {
+            throw $this->createNotFoundException();
+        }
+
+        $name = mb_substr(trim((string) preg_replace('#[\x00-\x1F\x7F/\\\\:*?"<>|]+#', ' ', $raw['subject'])), 0, 80) ?: 'message';
+
+        return new Response($raw['contents'], 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $name.'.eml', 'message.eml'),
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     /**
@@ -71,6 +125,9 @@ final class MailboxController extends AbstractController
         $this->denyAccessUnlessGranted($this->role);
 
         $where = $this->where($request);
+        // The thread stays open at $uid; the pictures belong to one of its messages, maybe in another folder.
+        $in = $request->request->getString('in', $where['folder']);
+        $of = $request->request->getInt('of', $uid);
         $show = $this->redirectToRoute('admin_mail_show', ['uid' => $uid] + $this->query($where));
 
         if (!$this->isCsrfTokenValid('mail_images', $request->request->getString('_csrf_token'))) {
@@ -81,11 +138,11 @@ final class MailboxController extends AbstractController
 
         $choice = $request->request->getString('choice');
         if ('once' === $choice) {
-            return $this->reader($where, $uid, true);
+            return $this->redirectToRoute('admin_mail_show', ['uid' => $uid, 'images' => $in.':'.$of] + $this->query($where));
         }
 
         try {
-            $email = $this->mailbox->message($where['folder'], $uid)['fromEmail'] ?? '';
+            $email = $this->mailbox->message($in, $of)['fromEmail'] ?? '';
             'always' === $choice ? $this->trusted->add($email) : $this->trusted->remove($email);
         } catch (\Throwable $e) {
             $this->addFlash('danger', $this->failure($e));
@@ -111,10 +168,16 @@ final class MailboxController extends AbstractController
             return $back;
         }
 
-        $uids = array_values(array_filter(array_map(
-            static fn (mixed $uid): int => \is_scalar($uid) ? (int) $uid : 0,
-            (array) ($request->request->all()['uids'] ?? [])
-        )));
+        // A conversation is chosen as one box holding all its messages: "12,15,19".
+        $uids = [];
+        foreach ((array) ($request->request->all()['uids'] ?? []) as $value) {
+            foreach (\is_scalar($value) ? explode(',', (string) $value) : [] as $uid) {
+                if ((int) $uid > 0) {
+                    $uids[] = (int) $uid;
+                }
+            }
+        }
+        $uids = array_values(array_unique($uids));
         $action = $request->request->getString('action');
         $target = $request->request->getString('target');
         $confirmed = '1' === $request->request->getString('confirmed');
@@ -160,9 +223,10 @@ final class MailboxController extends AbstractController
             return $back;
         }
 
-        // A star set on the open message keeps it open.
-        if ('reader' === $request->request->getString('from') && \in_array($action, ['flag', 'unflag'], true)) {
-            return $this->redirectToRoute('admin_mail_show', ['uid' => $uids[0]] + $this->query($where));
+        // A star or "unread" set on the open conversation keeps it open.
+        $open = $request->request->getInt('open');
+        if ('reader' === $request->request->getString('from') && $open > 0 && \in_array($action, ['flag', 'unflag'], true)) {
+            return $this->redirectToRoute('admin_mail_show', ['uid' => $open] + $this->query($where));
         }
 
         $this->addFlash('success', $this->t('done.'.$action, ['{count}' => $done]));
@@ -179,11 +243,15 @@ final class MailboxController extends AbstractController
         $mode = $request->query->getString('mode', 'new');
         $mode = \in_array($mode, self::MODES, true) ? $mode : 'new';
         $uid = 'new' === $mode ? 0 : max(0, $request->query->getInt('uid'));
+        // The answered message can be in another folder than the list behind the window ("Sent" in a thread).
+        $in = $request->query->getString('in', $where['folder']);
+        $thread = max(0, $request->query->getInt('thread'));
+        $part = 'composer' === $request->headers->get('X-Mail-Part');
         $source = null;
 
         if ('new' !== $mode) {
             try {
-                $source = $this->mailbox->message($where['folder'], $uid);
+                $source = $this->mailbox->message($in, $uid);
             } catch (\Throwable $e) {
                 $this->addFlash('danger', $this->failure($e));
 
@@ -220,8 +288,11 @@ final class MailboxController extends AbstractController
 
                 if (!$this->isCsrfTokenValid('mail_compose', $request->request->getString('_csrf_token'))) {
                     $errors[] = $this->t('flash.expired');
-                } elseif (null !== $response = $this->submit($request, $where, $mode, $uid, $source, $form, $errors)) {
+                } elseif (null !== $response = $this->submit($request, $where, $in, $thread, $mode, $uid, $source, $form, $errors)) {
                     return $response;
+                }
+                if ('1' === $request->headers->get('X-Mail-Autosave')) {
+                    return new JsonResponse(['ok' => false, 'errors' => $errors], 422);
                 }
             }
         }
@@ -230,12 +301,39 @@ final class MailboxController extends AbstractController
             $errors[] = $this->t('error.choose_files_again');
         }
 
-        return $this->client($where, compose: [
+        $compose = [
             'mode' => $mode,
             'uid' => $uid,
+            'in' => $in,
+            'thread' => $thread,
             'form' => $form,
             'files' => \in_array($mode, ['forward', 'draft'], true) ? $source['attachments'] : [],
-        ], errors: $errors);
+            // A reply can file the conversation away in one step, as "Send and archive" in webmail.
+            'archivable' => null !== $source && ('' !== (string) ($source['inReplyTo'] ?? '') || \in_array($mode, ['reply', 'replyall'], true)),
+            'templates' => $this->templates->all(),
+            'errors' => $errors,
+        ];
+
+        if ($part) {
+            $response = $this->render('@AdminMailbox/_composer.html.twig', ['compose' => $compose, 'here' => $this->query($where), 'folder' => $where['folder']], new Response(status: [] === $errors ? 200 : 422));
+            $response->headers->set('X-Mail-Composer', '1');
+            $response->headers->set('Cache-Control', 'private, no-store');
+
+            return $response;
+        }
+
+        // Without script the window opens over the list and the conversation being answered.
+        $behind = null;
+        if (null !== $source && \in_array($mode, ['reply', 'replyall', 'forward'], true)) {
+            try {
+                $behind = $this->thread($in, $uid, '', '');
+                $behind = null === $behind ? null : ['readonly' => true] + $behind;
+            } catch (\Throwable) {
+                $behind = null;
+            }
+        }
+
+        return $this->client($where, $behind, compose: $compose, status: [] === $errors ? 200 : 422);
     }
 
     #[AdminRoute(path: '/{uid}/attachment/{index}', name: 'attachment', options: ['methods' => ['GET'], 'requirements' => ['uid' => '\d+', 'index' => '\d+']])]
@@ -274,9 +372,11 @@ final class MailboxController extends AbstractController
      * @param array<string,mixed>                   $form
      * @param list<string>                          $errors
      */
-    private function submit(Request $request, array $where, string $mode, int $uid, ?array $source, array $form, array &$errors): ?Response
+    private function submit(Request $request, array $where, string $in, int $thread, string $mode, int $uid, ?array $source, array $form, array &$errors): ?Response
     {
-        $draft = 'draft' === $request->request->getString('intent');
+        $intent = $request->request->getString('intent');
+        $draft = 'draft' === $intent;
+        $autosave = $draft && '1' === $request->headers->get('X-Mail-Autosave');
         $reply = \in_array($mode, ['reply', 'replyall'], true);
 
         $uploads = [];
@@ -297,7 +397,7 @@ final class MailboxController extends AbstractController
             if ('' === $form['to'].$form['cc'].$form['bcc']) {
                 $errors[] = $this->t('error.no_recipient');
             }
-            if ($reply && null !== $source && !MailComposer::hasOwnText($form['body'], $this->intro($source))) {
+            if ($reply && null !== $source && !MailComposer::hasOwnText($form['body'], $this->intro($source), OutgoingHtml::text($this->templates->signature()))) {
                 $errors[] = $this->t('error.no_reply_text');
             }
             if ('new' === $mode && '' === trim($form['body']) && [] === $uploads) {
@@ -310,7 +410,7 @@ final class MailboxController extends AbstractController
         }
 
         try {
-            $files = \in_array($mode, ['forward', 'draft'], true) ? $this->mailbox->files($where['folder'], $uid, $form['keep']) : [];
+            $files = \in_array($mode, ['forward', 'draft'], true) ? $this->mailbox->files($in, $uid, $form['keep']) : [];
             $size += array_sum(array_map(static fn (array $f): int => \strlen($f['contents']), $files));
 
             if ($size > self::MAX_ATTACHMENTS) {
@@ -334,19 +434,40 @@ final class MailboxController extends AbstractController
 
             if ($draft) {
                 $editing = 'draft' === $mode;
-                $saved = $this->mailbox->saveDraft($email, $editing ? $where['folder'] : null, $editing ? $uid : null);
+                $saved = $this->mailbox->saveDraft($email, $editing ? $in : null, $editing ? $uid : null);
+                $drafts = $this->mailbox->draftsPath();
+                $next = ['mode' => 'draft', 'in' => $drafts, 'uid' => $saved] + ($thread > 0 ? ['thread' => $thread] : []) + $this->query($where);
+
+                if ($autosave) {
+                    // The window keeps going as the saved draft: the next save replaces it, sending removes it.
+                    return new JsonResponse([
+                        'ok' => true,
+                        'uid' => $saved,
+                        'folder' => $drafts,
+                        'action' => $this->generateUrl('admin_mail_compose', $next),
+                        'files' => array_map(
+                            static fn (array $f): array => ['index' => $f['index'], 'name' => $f['name']],
+                            array_values(array_filter($this->mailbox->message($drafts, $saved)['attachments'] ?? [], static fn (array $f): bool => !$f['inline']))
+                        ),
+                    ], 200, ['Cache-Control' => 'private, no-store']);
+                }
+
                 $this->addFlash('success', $this->t('flash.draft_saved'));
 
-                return $this->redirectToRoute('admin_mail_compose', ['mode' => 'draft', 'folder' => $this->mailbox->draftsPath(), 'uid' => $saved]);
+                return $this->redirectToRoute('admin_mail_compose', $next);
             }
 
-            $filed = $this->mailbox->send($email, 'new' === $mode ? null : $where['folder'], $uid ?: null, $mode);
+            $archive = 'send_archive' === $intent;
+            $filed = $this->mailbox->send($email, 'new' === $mode ? null : $in, $uid ?: null, $mode, $archive);
             $this->addFlash(
                 $filed ? 'success' : 'warning',
-                $this->t($filed ? 'flash.sent' : 'flash.sent_not_filed')
+                $this->t($filed ? ($archive ? 'flash.sent_archived' : 'flash.sent') : 'flash.sent_not_filed')
             );
 
-            return $this->redirectToRoute('admin_mail_index', $this->query($where));
+            // After answering in a conversation it stays open with the answer in it, as in webmail.
+            return $thread > 0 && !$archive
+                ? $this->redirectToRoute('admin_mail_show', ['uid' => $thread] + $this->query($where))
+                : $this->redirectToRoute('admin_mail_index', $this->query($where));
         } catch (RfcComplianceException) {
             $errors[] = $this->t('error.bad_address');
         } catch (MailboxError $e) {
@@ -367,9 +488,10 @@ final class MailboxController extends AbstractController
     private function prefill(string $mode, ?array $source, Request $request): array
     {
         $form = ['to' => '', 'cc' => '', 'bcc' => '', 'subject' => '', 'body' => '', 'html' => '', 'keep' => []];
+        $signature = 'draft' === $mode ? '' : $this->templates->signature();
 
         if (null === $source) {
-            return ['to' => trim($request->query->getString('to'))] + $form;
+            return self::signed(['to' => trim($request->query->getString('to'))] + $form, $signature);
         }
 
         $all = array_column($source['attachments'], 'index');
@@ -391,12 +513,12 @@ final class MailboxController extends AbstractController
             ];
             $date = $this->when($source['date']);
 
-            return [
+            return self::signed([
                 'subject' => MailComposer::forwardSubject($source['subject']),
                 'body' => MailComposer::forwarded($source['text'], $source['from'], $source['to'], $source['subject'], $date, $labels),
                 'html' => MailComposer::forwardedHtml($this->quotable($source), $source['from'], $source['to'], $source['subject'], $date, $labels),
                 'keep' => $all,
-            ] + $form;
+            ] + $form, $signature);
         }
 
         // In "Sent" the other side of the conversation is the recipient.
@@ -422,66 +544,113 @@ final class MailboxController extends AbstractController
             }
         }
 
+        return self::signed($form, $signature);
+    }
+
+    /**
+     * The signature goes under the space for writing and above any quoted message, as webmail puts it.
+     *
+     * @param array{to:string,cc:string,bcc:string,subject:string,body:string,html:string,keep:list<int>} $form
+     *
+     * @return array{to:string,cc:string,bcc:string,subject:string,body:string,html:string,keep:list<int>}
+     */
+    private static function signed(array $form, string $signature): array
+    {
+        if ('' === $signature) {
+            return $form;
+        }
+        $form['body'] = "\n\n-- \n".OutgoingHtml::text($signature).$form['body'];
+        $room = '<div><br></div><div><br></div>';
+        $form['html'] = '<div><br></div><div>-- </div>'.$signature.(str_starts_with($form['html'], $room) ? substr($form['html'], \strlen('<div><br></div>')) : $form['html']);
+
         return $form;
     }
 
     /**
      * @param array{folder:string,page:int,q:string} $where
      */
-    private function reader(array $where, int $uid, bool $withImages = false): Response
+    private function reader(array $where, int $uid, string $open, string $images): Response
     {
-        $back = $this->redirectToRoute('admin_mail_index', $this->query($where));
-
         try {
-            $message = $this->mailbox->message($where['folder'], $uid);
-            if (null === $message) {
-                $this->addFlash('warning', $this->t('flash.gone'));
-
-                return $back;
-            }
-
-            if (null !== $message['html'] || '' !== $message['text']) {
-                // Spam never loads anything by itself, whoever it claims to be from.
-                $junk = 'junk' === $this->mailbox->role($where['folder']);
-                $message['trusted'] = !$junk && $this->trusted->has($message['fromEmail']);
-                $message['mayTrust'] = !$junk && '' !== $message['fromEmail'];
-
-                // Plain text goes through the same frame, so its links behave the same way.
-                $html = $message['html'] ?? MailHtml::fromText($message['text']);
-                $view = MailHtml::render($html, $message['inline']);
-                $loaded = [];
-                if ([] !== $view['remote'] && ($withImages || $message['trusted'])) {
-                    $loaded = $this->images->fetch($view['remote']);
-                    $view = MailHtml::render($html, $message['inline'], $loaded);
-                }
-
-                $message['document'] = $view['document'];
-                $message['remote'] = \count($view['remote']);
-                $message['loaded'] = \count($loaded);
-                $message['asked'] = $withImages || $message['trusted'];
-            }
+            $thread = $this->thread($where['folder'], $uid, $open, $images);
         } catch (\Throwable $e) {
             $this->addFlash('danger', $this->failure($e));
 
-            return $back;
+            return $this->redirectToRoute('admin_mail_index', $this->query($where));
         }
 
-        return $this->client($where, $message);
+        if (null === $thread) {
+            $this->addFlash('warning', $this->t('flash.gone'));
+
+            return $this->redirectToRoute('admin_mail_index', $this->query($where));
+        }
+
+        return $this->client($where, $thread + ['anchor' => $uid]);
     }
 
     /**
-     * Folders, the message list and the open message (or the compose form) share one screen.
+     * The conversation with every open message made ready for its frame.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function thread(string $folder, int $uid, string $open, string $images): ?array
+    {
+        $thread = $this->mailbox->conversation($folder, $uid, array_values(array_filter([$open, $images])));
+        if (null === $thread) {
+            return null;
+        }
+
+        foreach ($thread['messages'] as $i => $message) {
+            if ($message['expanded'] && isset($message['text']) && !$message['tooLarge'] && (null !== $message['html'] || '' !== $message['text'])) {
+                $thread['messages'][$i] = $this->present($message, $images === $message['key']);
+            }
+        }
+
+        return $thread + ['anchor' => $uid];
+    }
+
+    /**
+     * @param array<string,mixed> $message
+     *
+     * @return array<string,mixed>
+     */
+    private function present(array $message, bool $withImages): array
+    {
+        // Spam never loads anything by itself, whoever it claims to be from.
+        $junk = 'junk' === $message['role'];
+        $message['trusted'] = !$junk && $this->trusted->has($message['fromEmail']);
+        $message['mayTrust'] = !$junk && '' !== $message['fromEmail'];
+
+        // Plain text goes through the same frame, so its links behave the same way.
+        $fold = $this->t('quote.show');
+        $html = $message['html'] ?? MailHtml::fromText($message['text'], $fold);
+        $view = MailHtml::render($html, $message['inline'], [], $fold);
+        $loaded = [];
+        if ([] !== $view['remote'] && ($withImages || $message['trusted'])) {
+            $loaded = $this->images->fetch($view['remote']);
+            $view = MailHtml::render($html, $message['inline'], $loaded, $fold);
+        }
+
+        $message['document'] = $view['document'];
+        $message['remote'] = \count($view['remote']);
+        $message['loaded'] = \count($loaded);
+        $message['asked'] = $withImages || $message['trusted'];
+
+        return $message;
+    }
+
+    /**
+     * Folders, the list of conversations and the open one share one screen; the window for writing floats over them.
      *
      * @param array{folder:string,page:int,q:string} $where
-     * @param array<string,mixed>|null              $message
+     * @param array<string,mixed>|null              $thread
      * @param array<string,mixed>|null              $compose
      * @param array<string,mixed>|null              $confirm
-     * @param list<string>                          $errors
      */
-    private function client(array $where, ?array $message = null, ?array $compose = null, ?array $confirm = null, array $errors = []): Response
+    private function client(array $where, ?array $thread = null, ?array $compose = null, ?array $confirm = null, int $status = 200): Response
     {
         $data = $where + [
-            'here' => $this->query($where), 'message' => $message, 'compose' => $compose, 'confirm' => $confirm, 'errors' => $errors,
+            'here' => $this->query($where), 'thread' => $thread, 'compose' => $compose, 'confirm' => $confirm,
             'folders' => [], 'role' => '', 'list' => null, 'error' => null, 'address' => $this->mailbox->address(),
         ];
 
@@ -497,7 +666,7 @@ final class MailboxController extends AbstractController
             }
         }
 
-        $response = $this->render('@AdminMailbox/client.html.twig', $data + ['timezone' => $this->timezone]);
+        $response = $this->render('@AdminMailbox/client.html.twig', $data + ['timezone' => $this->timezone], new Response(status: $status));
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;

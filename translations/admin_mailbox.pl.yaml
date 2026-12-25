@@ -16,6 +16,10 @@ answered: Odpowiedziano
 too_large: Wiadomość jest za duża, żeby pokazać ją w panelu. Otwórz ją w programie pocztowym.
 no_content: Wiadomość nie ma treści.
 risky: może być niebezpieczny
+me: ja
+count: "Wiadomości w rozmowie: {count}"
+attachment: Załącznik
+draft_label: Szkic
 
 folder:
     inbox: Odebrane
@@ -23,11 +27,13 @@ folder:
     drafts: Szkice
     junk: Spam
     trash: Kosz
+    archive: Archiwum
 
 search:
     placeholder: Szukaj w tym folderze
     submit: Szukaj
     clear: Wyczyść
+    hint: "Możesz pisać jak w Gmailu: from:jan@example.com, subject:faktura, is:unread, has:attachment, after:2026-12-01."
 
 empty:
     search: Nic nie pasuje do wyszukiwania.
@@ -36,6 +42,7 @@ empty:
 pager:
     newer: Nowsze
     older: Starsze
+    page: "Strona {page}"
 
 header:
     to: "do {list}"
@@ -64,6 +71,9 @@ action:
     reply_all: Wszystkim
     forward: Przekaż
     edit_draft: Edytuj i wyślij
+    archive: Archiwizuj
+    discard: Odrzuć szkic
+    original: Pobierz oryginał (.eml)
 
 images:
     hidden: Obrazki z internetu są ukryte.
@@ -88,6 +98,8 @@ done:
     junk: "Przeniesiono do spamu: {count}"
     inbox: "Przeniesiono do odebranych: {count}"
     move: "Przeniesiono: {count}"
+    archive: "Zarchiwizowano: {count}"
+    discard: "Odrzucono szkice: {count}"
 
 compose:
     new: Nowa wiadomość
@@ -109,6 +121,12 @@ compose:
     discard: Odrzuć
     wrote: "{author} napisał(a):"
     wrote_on: "{date}, {author} napisał(a):"
+    cc_short: DW
+    bcc_short: UDW
+    suggestions: Podpowiedzi adresów
+    attach: Dołącz pliki
+    send_archive: Wyślij i archiwizuj
+    send_archive_hint: Wyślij i przenieś rozmowę z odebranych do archiwum
 
 forward:
     title: Przekazana wiadomość
@@ -125,6 +143,7 @@ flash:
     draft_saved: Szkic zapisany.
     sent: Wiadomość wysłana.
     sent_not_filed: Wiadomość wysłana, ale nie udało się zapisać jej w folderze „Wysłane”.
+    sent_archived: Wiadomość wysłana, rozmowa przeniesiona do archiwum.
 
 error:
     not_configured: Poczta nie jest skonfigurowana (brak konta skrzynki).
@@ -144,6 +163,13 @@ error:
     bad_address: Jeden z adresów jest nieprawidłowy.
     send_failed: Nie udało się wysłać. Treść została w formularzu, spróbuj ponownie.
     draft_failed: Nie udało się zapisać szkicu. Treść została w formularzu, spróbuj ponownie.
+    already_archived: Ta rozmowa już jest w archiwum.
+    discard_only_drafts: Odrzucić można tylko szkic.
+    template_name: Podaj nazwę szablonu (do 120 znaków).
+    template_text: Wpisz treść szablonu (do 100 KB).
+    template_gone: Nie ma już tego szablonu.
+    too_many_templates: "Za dużo szablonów (najwyżej {max})."
+    template_failed: Nie udało się zapisać szablonu. Spróbuj ponownie.
 
 editor:
     tools: Formatowanie
@@ -161,3 +187,72 @@ editor:
     link_apply: Wstaw
     link_cancel: Anuluj
     clear: Usuń formatowanie
+
+quote:
+    show: Pokaż cytowany tekst
+
+filter:
+    title: Szybkie filtry
+    unread: Nieprzeczytane
+    starred: Z gwiazdką
+    attachment: Z załącznikami
+
+composer:
+    resize: Przeciągnij, żeby zmienić rozmiar
+    minimize: Zwiń
+    maximize: Powiększ
+    close: Zapisz szkic i zamknij
+    drop: Upuść pliki, żeby je dołączyć
+
+templates:
+    title: Szablony odpowiedzi
+    back: Wróć do poczty
+    list: Szablony
+    intro: Gotowe odpowiedzi wstawisz jednym kliknięciem w oknie pisania (przycisk z zakładką). Widzą je wszyscy, którzy obsługują tę skrzynkę.
+    edit: Edytuj
+    delete: Usuń
+    none: Nie ma jeszcze szablonów.
+    new_title: Nowy szablon
+    edit_title: Edycja szablonu
+    name: Nazwa
+    text: Treść
+    save: Zapisz
+    saved: Szablon zapisany.
+    deleted: Szablon usunięty.
+    signature: Podpis
+    signature_intro: Dodawany pod każdą nową wiadomością, odpowiedzią i przekazaniem, nad cytowanym tekstem. Pusty podpis wyłącza go.
+    signature_save: Zapisz podpis
+    signature_saved: Podpis zapisany.
+    insert: Wstaw szablon
+    save_as: Zapisz tę treść jako…
+    manage: Zarządzaj szablonami i podpisem
+
+help:
+    title: Skróty klawiszowe
+    hint: "Naciśnij ?, żeby zobaczyć skróty klawiszowe."
+    compose: Nowa wiadomość
+    search: Szukaj
+    next: Następna / poprzednia rozmowa
+    open: Otwórz rozmowę
+    back: Wróć do listy
+    select: Zaznacz rozmowę
+    archive: Archiwizuj
+    delete: Usuń
+    star: Gwiazdka
+    read: Oznacz jako przeczytane / nieprzeczytane
+    reply: Odpowiedz / wszystkim / przekaż
+    send: Wyślij (w oknie pisania)
+    close: Zamknij okno pisania (szkic zostaje)
+    help: Ta lista
+    close_button: Zamknij
+
+js:
+    sending: Wysyłanie…
+    undo: Cofnij
+    saving: Zapisywanie…
+    saved: Zapisano
+    save_failed: Nie udało się zapisać szkicu
+    discarded: Szkic odrzucony.
+    kept: Zapisano w szkicach.
+    template_saved: Szablon zapisany.
+    remove_file: Usuń plik

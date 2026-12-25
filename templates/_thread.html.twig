@@ -1,0 +1,63 @@
+{% trans_default_domain 'admin_mailbox' %}
+{% set reply = thread.reply %}
+{% set ctx = here|merge({thread: thread.anchor}) %}
+<header class="mail-head">
+  <a class="mail-back" href="{{ path('admin_mail_index', here) }}" data-mail-key="u"><i class="fa fa-arrow-left me-1"></i> {{ 'back'|trans }}</a>
+
+  {% if not thread.readonly|default(false) %}
+    <form class="mail-actions" method="post" action="{{ path('admin_mail_action', here) }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
+      <input type="hidden" name="uids[]" value="{{ thread.uids|join(',') }}">
+      <input type="hidden" name="from" value="reader">
+      <input type="hidden" name="open" value="{{ thread.anchor }}">
+      {% if role not in ['archive', 'drafts', 'trash', 'junk'] %}
+        <button class="btn btn-secondary" type="submit" name="action" value="archive" data-mail-key="e" title="{{ 'action.archive'|trans }} (e)"><i class="fa fa-box-archive me-1"></i> {{ 'action.archive'|trans }}</button>
+      {% endif %}
+      <button class="btn btn-secondary" type="submit" name="action" value="delete" data-mail-key="#" title="{{ (role == 'trash' ? 'action.purge' : 'action.delete')|trans }} (#)" aria-label="{{ 'action.delete'|trans }}"><i class="fa fa-trash"></i></button>
+      <button class="btn btn-secondary" type="submit" name="action" value="{{ thread.flagged ? 'unflag' : 'flag' }}" data-mail-key="s" title="{{ (thread.flagged ? 'action.unflag' : 'action.flag')|trans }} (s)" aria-label="{{ (thread.flagged ? 'action.unflag' : 'action.flag')|trans }}" aria-pressed="{{ thread.flagged ? 'true' : 'false' }}"><i class="fa fa-star{{ thread.flagged ? ' mail-star' : '' }}"></i></button>
+      <button class="btn btn-secondary" type="submit" name="action" value="unseen" data-mail-key="U" title="{{ 'action.unseen_one'|trans }} (Shift+U)" aria-label="{{ 'action.unseen_one'|trans }}"><i class="fa fa-envelope"></i></button>
+      {% if role in ['trash', 'junk', 'archive'] %}
+        <button class="btn btn-secondary" type="submit" name="action" value="inbox" title="{{ (role == 'junk' ? 'action.not_junk' : 'action.restore')|trans }}" aria-label="{{ 'action.inbox'|trans }}"><i class="fa fa-inbox"></i></button>
+      {% else %}
+        <button class="btn btn-secondary" type="submit" name="action" value="junk" title="{{ 'action.junk'|trans }}" aria-label="{{ 'action.junk'|trans }}"><i class="fa fa-ban"></i></button>
+      {% endif %}
+      <span class="mail-actions__move">
+        <select name="target" class="form-select form-select-sm" aria-label="{{ 'action.target'|trans }}">
+          <option value="">{{ 'action.move_to'|trans }}</option>
+          {% for item in folders|filter(f => f.path != folder) %}<option value="{{ item.path }}">{{ item.role ? ('folder.' ~ item.role)|trans : item.label }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-secondary btn-sm" type="submit" name="action" value="move" title="{{ 'action.move'|trans }}" aria-label="{{ 'action.move'|trans }}"><i class="fa fa-arrow-right"></i></button>
+      </span>
+    </form>
+  {% endif %}
+
+  <h2>{{ thread.subject ?: 'no_subject'|trans }}{% if thread.messages|length > 1 %} <span class="mail-count">{{ thread.messages|length }}</span>{% endif %}</h2>
+</header>
+
+<div class="mail-thread">
+  {% for message in thread.messages %}
+    {% if message.expanded %}
+      {% include '@AdminMailbox/_message.html.twig' %}
+    {% else %}
+      {% set draft = message.role == 'drafts' %}
+      <a class="mail-msg is-collapsed{{ message.seen ? '' : ' is-unread' }}" id="msg-{{ message.key|replace({':': '-', '/': '-', '.': '-', ' ': '-'}) }}"
+         href="{{ draft ? path('admin_mail_compose', here|merge({mode: 'draft', in: message.folder, uid: message.uid, thread: thread.anchor})) : path('admin_mail_show', here|merge({uid: thread.anchor, open: message.key})) ~ '#msg-' ~ message.key|replace({':': '-', '/': '-', '.': '-', ' ': '-'}) }}"
+         {{ draft ? 'data-mail-compose data-mail-draft' : 'data-mail-expand' }}>
+        <span class="mail-avatar" style="--hue: {{ message.hue }}" aria-hidden="true">{{ message.initial }}</span>
+        <strong>{{ message.own ? 'me'|trans : (message.fromName ?: (message.fromEmail ?: 'unknown_sender'|trans)) }}</strong>
+        {% if draft %}<span class="mail-draft-label">{{ 'draft_label'|trans }}</span>{% endif %}
+        {% if message.attachment %}<i class="fa fa-paperclip" title="{{ 'attachment'|trans }}"></i>{% endif %}
+        <time>{{ message.date ? message.date|date('d.m.Y H:i', timezone) : '' }}</time>
+      </a>
+    {% endif %}
+  {% endfor %}
+</div>
+
+{% if reply and not thread.readonly|default(false) %}
+  {% set target = ctx|merge({in: reply.folder, uid: reply.uid}) %}
+  <div class="mail-replybar">
+    <a class="btn btn-primary" href="{{ path('admin_mail_compose', target|merge({mode: 'reply'})) }}" data-mail-compose data-mail-key="r"><i class="fa fa-reply me-1"></i> {{ 'action.reply'|trans }}</a>
+    <a class="btn btn-secondary" href="{{ path('admin_mail_compose', target|merge({mode: 'replyall'})) }}" data-mail-compose data-mail-key="a"><i class="fa fa-reply-all me-1"></i> {{ 'action.reply_all'|trans }}</a>
+    <a class="btn btn-secondary" href="{{ path('admin_mail_compose', target|merge({mode: 'forward'})) }}" data-mail-compose data-mail-key="f"><i class="fa fa-share me-1"></i> {{ 'action.forward'|trans }}</a>
+  </div>
+{% endif %}

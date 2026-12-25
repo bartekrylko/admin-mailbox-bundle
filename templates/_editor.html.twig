@@ -1,0 +1,23 @@
+{% trans_default_domain 'admin_mailbox' %}
+{# The formatting editor over a plain text box: without script the box is sent ("text_name"), with it the HTML. #}
+<textarea id="{{ id }}-text" class="form-control mail-editor-fallback" name="{{ text_name }}" rows="{{ rows|default(10) }}" data-mail-text>{{ text }}</textarea>
+<textarea name="{{ html_name }}" hidden data-mail-html>{{ html }}</textarea>
+<div class="mail-editor" data-mail-editor hidden>
+  <div id="{{ id }}-area" class="mail-editor__area" role="textbox" aria-multiline="true" aria-labelledby="{{ label_id }}" data-mail-editor-area></div>
+  <div class="mail-editor__tools" role="toolbar" aria-label="{{ 'editor.tools'|trans }}" aria-controls="{{ id }}-area">
+    {% for group in [['undo', 'redo'], ['bold', 'italic', 'underline', 'strike'], ['ol', 'ul', 'quote'], ['link', 'clear']] %}
+      <span class="mail-editor__group">
+        {% for command in group %}
+          {% set icon = {undo: 'rotate-left', redo: 'rotate-right', bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strikethrough', ol: 'list-ol', ul: 'list-ul', quote: 'quote-right', link: 'link', clear: 'text-slash'}[command] %}
+          <button type="button" class="mail-editor__button" data-command="{{ command }}" title="{{ ('editor.' ~ command)|trans }}" aria-label="{{ ('editor.' ~ command)|trans }}"{{ command in ['bold', 'italic', 'underline', 'strike', 'ol', 'ul', 'quote', 'link'] ? ' aria-pressed="false"' : '' }}><i class="fa fa-{{ icon }}"></i></button>
+        {% endfor %}
+      </span>
+    {% endfor %}
+    <span class="mail-editor__link" data-mail-link hidden>
+      <label class="visually-hidden" for="{{ id }}-link">{{ 'editor.link_url'|trans }}</label>
+      <input id="{{ id }}-link" class="form-control form-control-sm" type="text" inputmode="url" autocomplete="off" placeholder="https://" data-mail-link-url>
+      <button type="button" class="btn btn-sm btn-primary" data-command="link-apply">{{ 'editor.link_apply'|trans }}</button>
+      <button type="button" class="btn btn-sm btn-link" data-command="link-cancel">{{ 'editor.link_cancel'|trans }}</button>
+    </span>
+  </div>
+</div>

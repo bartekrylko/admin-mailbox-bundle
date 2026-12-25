@@ -16,6 +16,10 @@ answered: Answered
 too_large: The message is too large to show in the panel. Open it in a mail program.
 no_content: The message has no content.
 risky: may be dangerous
+me: me
+count: "Messages in the conversation: {count}"
+attachment: Attachment
+draft_label: Draft
 
 folder:
     inbox: Inbox
@@ -23,11 +27,13 @@ folder:
     drafts: Drafts
     junk: Spam
     trash: Trash
+    archive: Archive
 
 search:
     placeholder: Search this folder
     submit: Search
     clear: Clear
+    hint: "Search as in Gmail: from:jan@example.com, subject:invoice, is:unread, has:attachment, after:2026-12-01."
 
 empty:
     search: Nothing matches the search.
@@ -36,6 +42,7 @@ empty:
 pager:
     newer: Newer
     older: Older
+    page: "Page {page}"
 
 header:
     to: "to {list}"
@@ -64,6 +71,9 @@ action:
     reply_all: Reply all
     forward: Forward
     edit_draft: Edit and send
+    archive: Archive
+    discard: Discard draft
+    original: Download original (.eml)
 
 images:
     hidden: Pictures from the internet are hidden.
@@ -88,6 +98,8 @@ done:
     junk: "Moved to spam: {count}"
     inbox: "Moved to the inbox: {count}"
     move: "Moved: {count}"
+    archive: "Archived: {count}"
+    discard: "Drafts discarded: {count}"
 
 compose:
     new: New message
@@ -109,6 +121,12 @@ compose:
     discard: Discard
     wrote: "{author} wrote:"
     wrote_on: "On {date}, {author} wrote:"
+    cc_short: Cc
+    bcc_short: Bcc
+    suggestions: Address suggestions
+    attach: Attach files
+    send_archive: Send and archive
+    send_archive_hint: Send and move the conversation from the inbox to the archive
 
 forward:
     title: Forwarded message
@@ -125,6 +143,7 @@ flash:
     draft_saved: Draft saved.
     sent: Message sent.
     sent_not_filed: Message sent, but it could not be saved in the "Sent" folder.
+    sent_archived: Message sent, conversation moved to the archive.
 
 error:
     not_configured: Mail is not set up (no mailbox account).
@@ -144,6 +163,13 @@ error:
     bad_address: One of the addresses is not valid.
     send_failed: Could not send. The text is still in the form; try again.
     draft_failed: Could not save the draft. The text is still in the form; try again.
+    already_archived: This conversation is already in the archive.
+    discard_only_drafts: Only a draft can be discarded.
+    template_name: Give the template a name (up to 120 characters).
+    template_text: Write the text of the template (up to 100 KB).
+    template_gone: This template no longer exists.
+    too_many_templates: "Too many templates (at most {max})."
+    template_failed: The template could not be saved. Try again.
 
 editor:
     tools: Formatting
@@ -161,3 +187,72 @@ editor:
     link_apply: Insert
     link_cancel: Cancel
     clear: Remove formatting
+
+quote:
+    show: Show quoted text
+
+filter:
+    title: Quick filters
+    unread: Unread
+    starred: Starred
+    attachment: With attachments
+
+composer:
+    resize: Drag to resize
+    minimize: Minimise
+    maximize: Full screen
+    close: Save draft and close
+    drop: Drop files to attach them
+
+templates:
+    title: Reply templates
+    back: Back to mail
+    list: Templates
+    intro: Insert a ready answer with one click in the writing window (the bookmark button). Everyone who handles this mailbox sees them.
+    edit: Edit
+    delete: Delete
+    none: No templates yet.
+    new_title: New template
+    edit_title: Edit template
+    name: Name
+    text: Text
+    save: Save
+    saved: Template saved.
+    deleted: Template deleted.
+    signature: Signature
+    signature_intro: Added under every new message, reply and forward, above the quoted text. An empty signature turns it off.
+    signature_save: Save signature
+    signature_saved: Signature saved.
+    insert: Insert template
+    save_as: Save this text as…
+    manage: Manage templates and signature
+
+help:
+    title: Keyboard shortcuts
+    hint: "Press ? to see the keyboard shortcuts."
+    compose: New message
+    search: Search
+    next: Next / previous conversation
+    open: Open conversation
+    back: Back to the list
+    select: Select conversation
+    archive: Archive
+    delete: Delete
+    star: Star
+    read: Mark as read / unread
+    reply: Reply / reply all / forward
+    send: Send (in the writing window)
+    close: Close the writing window (the draft stays)
+    help: This list
+    close_button: Close
+
+js:
+    sending: Sending…
+    undo: Undo
+    saving: Saving…
+    saved: Saved
+    save_failed: The draft could not be saved
+    discarded: Draft discarded.
+    kept: Saved in drafts.
+    template_saved: Template saved.
+    remove_file: Remove file

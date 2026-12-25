@@ -1,9 +1,23 @@
 # Admin mailbox bundle
 
-A mail client for an EasyAdmin 5 panel (texts in Polish and English) (Symfony 7.4 or 8): folders, search, reading, replies,
-forwarding, drafts and attachments. Mail is written in a formatting editor (bold, italics, lists, quotes,
-links) and goes out as simple HTML with a plain text part. The mailbox is read live over IMAP; nothing is
-copied to the database except the senders whose outside pictures are shown without asking.
+A mail client for a support inbox in an EasyAdmin 5 panel (texts in Polish and English) (Symfony 7.4 or 8).
+The mailbox is read live over IMAP; the database keeps only reply templates, the signature and the senders
+whose outside pictures are shown without asking.
+
+- **Conversations.** Mail is grouped by Message-ID, In-Reply-To and References (never by subject alone),
+  across folders: a thread shows the customer's mail together with the replies from Sent. Older messages
+  are folded; the newest and the unread ones are open, and the quoted history hides behind "•••".
+- **Writing window** in the lower right corner, as in webmail: it stays open while you move around the
+  mailbox, can be minimised, enlarged or resized with the mouse, and remembers its size. Drafts are saved
+  as you type; closing keeps the draft, the bin icon drops it; a reply goes on in the conversation's draft.
+  Sending waits five seconds and can be undone. "Send and archive" clears the conversation from the inbox.
+- **Formatting editor** (bold, italics, lists, quotes, links); mail goes out as simple HTML that Outlook
+  shows as written, with a plain text part.
+- **Reply templates and a signature**, shared by everyone who works on the mailbox.
+- **Search operators** (`from:`, `to:`, `subject:`, `is:unread`, `is:starred`, `has:attachment`,
+  `after:2026-12-01`, `before:`) and quick filters; address suggestions from recent mail.
+- **Archive**, star, read/unread, spam, move and delete on a conversation, from the list on hover or in bulk.
+- **Keyboard shortcuts** (`?` lists them), drag and drop of attachments, download of the original `.eml`.
 
 The package holds no account data. The application gives the mailbox through its environment.
 
@@ -38,7 +52,10 @@ Then:
 
 - add the menu item in the dashboard: `MenuItem::linkToRoute('Mail', 'fa fa-inbox', 'admin_mail_index')`
   (routes are `<dashboard route name>_mail_*`; the templates assume the dashboard route is `admin`);
-- create the table with a migration (`php bin/console doctrine:migrations:diff`): `mail_trusted_senders`;
+- create the tables with a migration (`php bin/console doctrine:migrations:diff`): `mail_trusted_senders`
+  and `mail_templates`;
+- the archive folder is found by its special-use flag or its name (`Archive`, `Archiwum`); without one,
+  the first archiving creates `Archive` under the inbox;
 - publish the styles and script: `php bin/console assets:install`;
 - to match the panel's colours, set the `--mailbox-*` variables of `public/mail.css` on `body.mail-page` in a stylesheet of the panel.
 
@@ -47,7 +64,9 @@ Mail goes out through the application's mailer transport, so the transport must 
 
 ## Security
 
-- Received HTML is cleaned and shown in a sandboxed iframe with a policy that allows no network.
+- Received HTML is cleaned and shown in a sandboxed iframe with a policy that allows no network and no
+  script. The sandbox lets the panel read the frame (`allow-same-origin`) only to fit its height and fold
+  the quote; with scripts blocked by both the sandbox and the policy, the mail itself cannot use that.
 - Outside pictures load only when asked, fetched by the server from public addresses only.
 - Attachments are always downloads, never shown on the panel's origin.
 - Every state change is a POST with a CSRF token; every action checks `role`.
@@ -60,7 +79,8 @@ Mail goes out through the application's mailer transport, so the transport must 
 
 `public/vendor/` holds [Squire](https://github.com/neilj/Squire) 2.4.11 (MIT), the editor, and
 [DOMPurify](https://github.com/cure53/DOMPurify) 3.5.2 (Apache-2.0, dual-licensed with MPL-2.0), with their
-licence files. Without script the form falls back to a plain text box.
+licence files. Without script the mailbox still works with whole pages: the writing window becomes a page
+and the form falls back to a plain text box.
 
 ## Development
 

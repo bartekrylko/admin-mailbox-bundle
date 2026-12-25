@@ -4,69 +4,94 @@
 {% block body_class %}{{ parent() }} ea-content-width-full mail-page{% endblock %}
 {% block head_stylesheets %}{{ parent() }}<link rel="stylesheet" href="{{ asset('bundles/adminmailbox/mail.css') }}">{% endblock %}
 {% block content_title %}{{ 'title'|trans }}{% endblock %}
-
-{% block page_actions %}
-  <a class="btn btn-secondary" href="{{ path('admin_mail_index', here) }}"><i class="fa fa-rotate me-1"></i> {{ 'refresh'|trans }}</a>
-  <a class="btn btn-primary" href="{{ path('admin_mail_compose', here) }}"><i class="fa fa-pen me-1"></i> {{ 'compose.new'|trans }}</a>
-{% endblock %}
+{# Notices are shown inside the part of the page that changes, so they also appear after moving without a reload. #}
+{% block flash_messages %}{% endblock %}
 
 {% block main %}
-  {% for type, messages in app.flashes %}
-    {% for flashMessage in messages %}
-      <div class="alert alert-{{ type }}">{{ flashMessage }}</div>
+  {# Only this part changes when moving around the mail with script, so the window for writing stays open. #}
+  <div class="mail-frame" data-mail-frame data-mail-base="{{ path('admin_mail_index') }}" data-mail-list="{{ folder }}|{{ page }}|{{ q }}">
+    {% for type, messages in app.flashes %}
+      {% for flashMessage in messages %}
+        <div class="alert alert-{{ type }}">{{ flashMessage }}</div>
+      {% endfor %}
     {% endfor %}
-  {% endfor %}
 
-  {% if error %}
-    <div class="alert alert-danger">{{ error }}</div>
-  {% endif %}
+    {% if error %}
+      <div class="alert alert-danger">{{ error }}</div>
+    {% endif %}
 
-  {% if folders or compose %}
-    {% set icons = {inbox: 'fa-inbox', sent: 'fa-paper-plane', drafts: 'fa-file', junk: 'fa-ban', trash: 'fa-trash'} %}
-    <div class="mail-client{{ message or compose or confirm ? ' is-reading' : '' }}">
-      <nav class="mail-side" aria-label="{{ 'folders'|trans }}">
-        {% for item in folders %}
-          {% set label = item.role ? ('folder.' ~ item.role)|trans : item.label %}
-          <a class="mail-folder{{ item.path == folder ? ' is-active' : '' }}" href="{{ path('admin_mail_index', {folder: item.path}) }}" title="{{ label }}">
-            <i class="fa {{ icons[item.role]|default('fa-folder') }}"></i>
-            <span>{{ label }}</span>
-            {% if item.role == 'inbox' and list and list.unread %}<b>{{ list.unread }}</b>{% endif %}
-          </a>
-        {% endfor %}
-        <p class="mail-account">{{ address }}</p>
-      </nav>
-
-      <section class="mail-pane" aria-label="{{ 'messages'|trans }}">
-        {% include '@AdminMailbox/_list.html.twig' %}
-      </section>
-
-      <section class="mail-reader" aria-label="{{ 'message'|trans }}">
-        {% if confirm %}
-          <form class="mail-confirm" method="post" action="{{ path('admin_mail_action', here) }}">
-            <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
-            <input type="hidden" name="action" value="{{ confirm.action }}">
-            <input type="hidden" name="confirmed" value="1">
-            {% for uid in confirm.uids %}<input type="hidden" name="uids[]" value="{{ uid }}">{% endfor %}
-            <p><strong>{{ confirm.question }}</strong><br>{{ 'confirm.cannot_undo'|trans }}</p>
-            <button class="btn btn-danger" type="submit">{{ 'action.purge'|trans }}</button>
-            <a class="btn btn-secondary" href="{{ path('admin_mail_index', here) }}">{{ 'cancel'|trans }}</a>
-          </form>
-        {% elseif compose %}
-          {% include '@AdminMailbox/_compose.html.twig' %}
-        {% elseif message %}
-          {% include '@AdminMailbox/_message.html.twig' %}
-        {% else %}
-          <div class="mail-placeholder">
-            <i class="fa fa-envelope-open"></i>
-            <p>{{ 'choose_message'|trans }}</p>
+    {% if folders %}
+      {% set icons = {inbox: 'fa-inbox', sent: 'fa-paper-plane', drafts: 'fa-file', archive: 'fa-box-archive', junk: 'fa-ban', trash: 'fa-trash'} %}
+      <div class="mail-client{{ thread or confirm ? ' is-reading' : '' }}">
+        <nav class="mail-side" aria-label="{{ 'folders'|trans }}">
+          <a class="btn btn-primary mail-new" href="{{ path('admin_mail_compose', here) }}" data-mail-compose data-mail-key="c"><i class="fa fa-pen"></i><span>{{ 'compose.new'|trans }}</span></a>
+          {% for item in folders %}
+            {% set label = item.role ? ('folder.' ~ item.role)|trans : item.label %}
+            <a class="mail-folder{{ item.path == folder ? ' is-active' : '' }}" href="{{ path('admin_mail_index', {folder: item.path}) }}" title="{{ label }}"{{ item.path == folder ? ' aria-current="page"' : '' }}>
+              <i class="fa {{ icons[item.role]|default('fa-folder') }}"></i>
+              <span>{{ label }}</span>
+              {% if item.role == 'inbox' and list and list.unread %}<b>{{ list.unread }}</b>{% endif %}
+              {% if item.role == 'drafts' and list and list.drafts %}<em>{{ list.drafts }}</em>{% endif %}
+            </a>
+          {% endfor %}
+          <div class="mail-side__foot">
+            <a class="mail-folder" href="{{ path('admin_mail_templates_index') }}" title="{{ 'templates.title'|trans }}" data-mail-plain><i class="fa fa-bookmark"></i><span>{{ 'templates.title'|trans }}</span></a>
+            <button type="button" class="mail-folder" data-mail-help-open title="{{ 'help.title'|trans }}"><i class="fa fa-keyboard"></i><span>{{ 'help.title'|trans }}</span></button>
+            <p class="mail-account">{{ address }}</p>
           </div>
-        {% endif %}
-      </section>
-    </div>
-  {% endif %}
-  {% if compose %}
-    <script src="{{ asset('bundles/adminmailbox/vendor/dompurify/purify.min.js') }}" defer></script>
-    <script src="{{ asset('bundles/adminmailbox/vendor/squire/squire.js') }}" defer></script>
-  {% endif %}
+        </nav>
+
+        <section class="mail-pane" aria-label="{{ 'messages'|trans }}">
+          {% include '@AdminMailbox/_list.html.twig' %}
+        </section>
+
+        <section class="mail-reader" aria-label="{{ 'message'|trans }}">
+          {% if confirm %}
+            <form class="mail-confirm" method="post" action="{{ path('admin_mail_action', here) }}">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_action') }}">
+              <input type="hidden" name="action" value="{{ confirm.action }}">
+              <input type="hidden" name="confirmed" value="1">
+              {% for uid in confirm.uids %}<input type="hidden" name="uids[]" value="{{ uid }}">{% endfor %}
+              <p><strong>{{ confirm.question }}</strong><br>{{ 'confirm.cannot_undo'|trans }}</p>
+              <button class="btn btn-danger" type="submit">{{ 'action.purge'|trans }}</button>
+              <a class="btn btn-secondary" href="{{ path('admin_mail_index', here) }}">{{ 'cancel'|trans }}</a>
+            </form>
+          {% elseif thread %}
+            {% include '@AdminMailbox/_thread.html.twig' %}
+          {% else %}
+            <div class="mail-placeholder">
+              <i class="fa fa-envelope-open"></i>
+              <p>{{ 'choose_message'|trans }}</p>
+              <p class="mail-placeholder__hint">{{ 'help.hint'|trans }}</p>
+            </div>
+          {% endif %}
+        </section>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="mail-composer-slot" data-mail-composer-slot>
+    {% if compose %}{% include '@AdminMailbox/_composer.html.twig' %}{% endif %}
+  </div>
+  <div class="mail-toast" role="status" aria-live="polite" data-mail-toast hidden></div>
+
+  <dialog class="mail-help" id="mail-help" aria-labelledby="mail-help-title">
+    <h2 id="mail-help-title">{{ 'help.title'|trans }}</h2>
+    <dl>
+      {% for key, label in {'c': 'help.compose', '/': 'help.search', 'j / k': 'help.next', 'o, Enter': 'help.open', 'u': 'help.back', 'x': 'help.select', 'e': 'help.archive', '#': 'help.delete', 's': 'help.star', 'Shift+I / Shift+U': 'help.read', 'r / a / f': 'help.reply', 'Ctrl+Enter': 'help.send', 'Esc': 'help.close', '?': 'help.help'} %}
+        <div><dt><kbd>{{ key }}</kbd></dt><dd>{{ label|trans }}</dd></div>
+      {% endfor %}
+    </dl>
+    <form method="dialog"><button class="btn btn-secondary">{{ 'help.close_button'|trans }}</button></form>
+  </dialog>
+
+  <script type="application/json" id="mail-i18n">{{ {
+    sending: 'js.sending'|trans, undo: 'js.undo'|trans, saving: 'js.saving'|trans,
+    saved: 'js.saved'|trans, save_failed: 'js.save_failed'|trans, discarded: 'js.discarded'|trans,
+    kept: 'js.kept'|trans, template_saved: 'js.template_saved'|trans, failed: 'error.connection'|trans,
+    remove_file: 'js.remove_file'|trans
+  }|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
+  <script src="{{ asset('bundles/adminmailbox/vendor/dompurify/purify.min.js') }}" defer></script>
+  <script src="{{ asset('bundles/adminmailbox/vendor/squire/squire.js') }}" defer></script>
   <script src="{{ asset('bundles/adminmailbox/mail.js') }}" defer></script>
 {% endblock %}

@@ -96,11 +96,14 @@ final class MailComposer
     /**
      * Whether the reply has something of its own besides the quoted text and its intro line.
      */
-    public static function hasOwnText(string $body, string $intro): bool
+    public static function hasOwnText(string $body, string $intro, string $signature = ''): bool
     {
+        if ('' !== trim($signature)) {
+            $body = str_replace(trim($signature), '', $body);
+        }
         $own = array_filter(
             preg_split('/\R/u', $body) ?: [],
-            static fn(string $line): bool => !str_starts_with(ltrim($line), '>') && trim($line) !== trim($intro),
+            static fn(string $line): bool => !str_starts_with(ltrim($line), '>') && trim($line) !== trim($intro) && '--' !== trim($line),
         );
 
         return mb_strlen(trim(implode("\n", $own))) >= 2;
@@ -173,9 +176,11 @@ final class MailComposer
         if (null !== $inReplyTo) {
             $email->getHeaders()->addTextHeader('In-Reply-To', '<'.$inReplyTo.'>');
             $chain = array_values(array_unique(array_filter(array_map(self::messageId(...), [...$references, $inReplyTo]))));
+            // The first id names the start of the conversation; mail programs thread by it.
+            $kept = \count($chain) > 10 ? [$chain[0], ...\array_slice($chain, -9)] : $chain;
             $email->getHeaders()->addTextHeader('References', implode(' ', array_map(
                 static fn (string $id): string => '<'.$id.'>',
-                \array_slice($chain, -10)
+                $kept
             )));
         }
 
