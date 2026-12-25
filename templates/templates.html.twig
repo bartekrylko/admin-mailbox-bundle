@@ -42,7 +42,7 @@
         <label class="form-label" for="mail-template-name-field">{{ 'templates.name'|trans }}</label>
         <input id="mail-template-name-field" class="form-control" type="text" name="name" maxlength="120" required value="{{ editing.name|default('') }}">
         <label class="form-label" id="mail-template-text-label" for="mail-template-text">{{ 'templates.text'|trans }}</label>
-        {% include '@AdminMailbox/_editor.html.twig' with {id: 'mail-template', text_name: 'text', html_name: 'html', text: editing.html|default('')|striptags, html: editing.html|default(''), label_id: 'mail-template-text-label', rows: 8} %}
+        {% include '@AdminMailbox/_editor.html.twig' with {id: 'mail-template', text_name: 'text', html_name: 'html', text: editing_text, html: editing.html|default(''), label_id: 'mail-template-text-label', rows: 8} %}
         <div class="mail-compose__buttons">
           <button class="btn btn-primary" type="submit">{{ 'templates.save'|trans }}</button>
           {% if editing and editing.id %}<a class="btn btn-link" href="{{ path('admin_mail_templates_index') }}">{{ 'cancel'|trans }}</a>{% endif %}
@@ -56,7 +56,7 @@
       <form class="mail-compose" method="post" action="{{ path('admin_mail_templates_signature') }}" data-mail-editor-form>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('mail_templates') }}">
         <span class="visually-hidden" id="mail-signature-label">{{ 'templates.signature'|trans }}</span>
-        {% include '@AdminMailbox/_editor.html.twig' with {id: 'mail-signature', text_name: 'text', html_name: 'html', text: signature|striptags, html: signature, label_id: 'mail-signature-label', rows: 4} %}
+        {% include '@AdminMailbox/_editor.html.twig' with {id: 'mail-signature', text_name: 'text', html_name: 'html', text: signature_text, html: signature, label_id: 'mail-signature-label', rows: 4} %}
         <div class="mail-compose__buttons">
           <button class="btn btn-primary" type="submit">{{ 'templates.signature_save'|trans }}</button>
         </div>

@@ -143,7 +143,10 @@ final class TemplatesController extends AbstractController
                 return $t + ['preview' => mb_strlen($text) > 140 ? mb_substr($text, 0, 139).'…' : $text];
             }, $templates),
             'editing' => $editing,
+            // Without script the plain text box is edited; its lines come from the HTML's blocks.
+            'editing_text' => null === $editing ? '' : OutgoingHtml::text($editing['html']),
             'signature' => $signature,
+            'signature_text' => OutgoingHtml::text($signature),
             'error' => $error,
             'max' => MailTemplates::MAX,
         ], new Response(status: $status));
