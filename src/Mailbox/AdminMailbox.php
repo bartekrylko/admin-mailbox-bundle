@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Bartekrylko\AdminMailboxBundle\Mailbox;
 
 use DirectoryTree\ImapEngine\Address;
+use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageInterface;
@@ -20,6 +21,9 @@ use Symfony\Component\Mime\Email;
 final class AdminMailbox
 {
     public const PER_PAGE = 25;
+
+    /** Seconds to wait for the connection and for each answer; the page waits as long. */
+    private const TIMEOUT = 10;
 
     /** Headers read at most to put one page of conversations together. */
     private const MAX_WINDOW = 1500;
@@ -951,14 +955,18 @@ final class AdminMailbox
             throw new \LogicException('Mailbox is not configured.');
         }
 
-        $this->mailbox ??= new Mailbox([
-            'host' => $this->settings->host,
-            'port' => $this->settings->port,
-            'username' => $this->settings->username,
-            'password' => $this->settings->password,
-            'encryption' => $this->settings->encryption,
-            'timeout' => 15,
-        ]);
+        if (null === $this->mailbox) {
+            $mailbox = new Mailbox([
+                'host' => $this->settings->host,
+                'port' => $this->settings->port,
+                'username' => $this->settings->username,
+                'password' => $this->settings->password,
+                'encryption' => $this->settings->encryption,
+                'timeout' => self::TIMEOUT,
+            ]);
+            $mailbox->connect(new ImapConnection(new TimedImapStream()));
+            $this->mailbox = $mailbox;
+        }
 
         $folders = [];
         foreach ($this->mailbox->folders()->get() as $folder) {
